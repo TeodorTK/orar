@@ -1,10 +1,4 @@
-# Orar IESC — production stack
-#
-#   HTTP only (behind your own proxy, or for a quick test):
-#     docker compose up -d --build                 → http://<server-ip>:8000
-#
-#   With automatic HTTPS via Caddy (needs DOMAIN in .env and DNS pointing here):
-#     docker compose --profile https up -d --build → https://<DOMAIN>
+# Orar IESC — rulează în spatele Caddy-ului din COC_statistic (rețeaua "proxy")
 
 services:
   app:
@@ -19,36 +13,15 @@ services:
       DATA_DIR: /data
     volumes:
       - orar-data:/data
-    ports:
-      # With the https profile you can set APP_BIND=127.0.0.1 so only Caddy is public.
-      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:8000"
+    networks:
+      - proxy
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
-  caddy:
-    image: caddy:2.8.4-alpine
-    container_name: orar-caddy
-    profiles: ["https"]
-    restart: unless-stopped
-    depends_on:
-      app:
-        condition: service_healthy
-    environment:
-      DOMAIN: ${DOMAIN:-localhost}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "3" }
+networks:
+  proxy:
+    external: true
 
 volumes:
   orar-data:
-  caddy-data:
-  caddy-config:
