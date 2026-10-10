@@ -1,9 +1,10 @@
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import calendar, config
 from ..database import get_db
 from ..deps import get_active
 from ..models import Profile
@@ -24,11 +25,19 @@ def meta(db: Session = Depends(get_db)):
     base = {
         "upload_protected": bool(config.UPLOAD_TOKEN),
         "max_upload_mb": config.MAX_UPLOAD_MB,
+        "calendar": calendar.calendar_meta(),
     }
     if schedule is None:
         return {**base, "schedule": None, "slots": [], "days": [0, 1, 2, 3, 4], "groups": [], "courses": []}
     idx = get_index(db, schedule)
     return {**base, "schedule": ScheduleOut.model_validate(schedule).model_dump(mode="json"), **build_meta(idx)}
+
+
+@router.get("/calendar")
+def get_calendar(on: date | None = Query(default=None, alias="date")):
+    """Today's date in Romania, the parity anchor, and the week (par/impar) containing `date`."""
+    meta = calendar.calendar_meta()
+    return {**meta, "week": calendar.week_info(on) if on else meta["current"]}
 
 
 @router.get("/classes")

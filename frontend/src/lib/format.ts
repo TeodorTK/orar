@@ -1,15 +1,15 @@
 import type { Kind, Offering, Week } from "../api";
 
-export const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-export const DAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export const DAYS_RO = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"];
+export const DAYS = ["Luni", "Marți", "Miercuri", "Joi", "Vineri", "Sâmbătă", "Duminică"];
+export const DAYS_SHORT = ["Lun", "Mar", "Mie", "Joi", "Vin", "Sâm", "Dum"];
 
-export const WEEK_LABEL: Record<Week, string> = { odd: "Odd", even: "Even" };
+/** "impară" / "pară" — agrees with "săptămână" */
+export const WEEK_LABEL: Record<Week, string> = { odd: "impară", even: "pară" };
+/** "impar" / "par" — as written in the faculty timetable */
 export const WEEK_RO: Record<Week, string> = { odd: "impar", even: "par" };
 
 interface KindStyle {
   label: string;
-  short: string;
   /** card background + left accent */
   card: string;
   /** small pill */
@@ -19,36 +19,31 @@ interface KindStyle {
 
 export const KIND: Record<Kind, KindStyle> = {
   C: {
-    label: "Course",
-    short: "Curs",
+    label: "Curs",
     card: "bg-indigo-50 border-indigo-500 dark:bg-indigo-500/10 dark:border-indigo-400",
     pill: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300",
     dot: "bg-indigo-500",
   },
   L: {
-    label: "Lab",
-    short: "Laborator",
+    label: "Laborator",
     card: "bg-emerald-50 border-emerald-500 dark:bg-emerald-500/10 dark:border-emerald-400",
     pill: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
     dot: "bg-emerald-500",
   },
   P: {
-    label: "Project",
-    short: "Proiect",
+    label: "Proiect",
     card: "bg-amber-50 border-amber-500 dark:bg-amber-500/10 dark:border-amber-400",
     pill: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
     dot: "bg-amber-500",
   },
   S: {
     label: "Seminar",
-    short: "Seminar",
     card: "bg-sky-50 border-sky-500 dark:bg-sky-500/10 dark:border-sky-400",
     pill: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
     dot: "bg-sky-500",
   },
   O: {
-    label: "Other",
-    short: "Altele",
+    label: "Altele",
     card: "bg-slate-100 border-slate-400 dark:bg-slate-500/10 dark:border-slate-500",
     pill: "bg-slate-200 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300",
     dot: "bg-slate-400",
@@ -80,25 +75,11 @@ export function lockKey(course: string, kind: string) {
   return `${course}|${kind}`;
 }
 
-/** Parity of the current week counted from the semester start (week 1 = odd / impar). */
-export function currentWeek(semesterStart: string | null, now = new Date()): { week: Week; number: number } | null {
-  if (!semesterStart) return null;
-  const start = new Date(`${semesterStart}T00:00:00`);
-  if (Number.isNaN(start.getTime())) return null;
-  const monday = (d: Date) => {
-    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
-    return x;
-  };
-  const diff = Math.round((monday(now).getTime() - monday(start).getTime()) / (7 * 86400000));
-  if (diff < 0) return null;
-  const number = diff + 1;
-  return { week: number % 2 === 1 ? "odd" : "even", number };
-}
-
-/** 0 = Monday … 6 = Sunday */
-export function todayIndex(now = new Date()) {
-  return (now.getDay() + 6) % 7;
+/** Romanian plural: 1 oră, 2 ore, 20 de ore */
+export function plural(n: number, one: string, few: string) {
+  if (n === 1) return `1 ${one}`;
+  const rest = n % 100;
+  return n === 0 || (rest > 0 && rest < 20) ? `${n} ${few}` : `${n} de ${few}`;
 }
 
 export function cx(...classes: (string | false | null | undefined)[]) {

@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRightLeft,
+  CalendarClock,
   Check,
   FileSpreadsheet,
   Lock,
@@ -15,7 +16,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
 import { CreateProfileForm, GroupPicker, UploadCard } from "../components/forms";
 import { Badge, Button, Card, inputClass, Segmented, Spinner, Switch } from "../components/ui";
-import { audienceLabel, currentWeek, cx, DAYS_SHORT, KIND, lockKey, timeRange, WEEK_LABEL } from "../lib/format";
+import { formatDayMonth, formatWeekRange, mondayOf, parityOf, todayISO, weekdayOf } from "../lib/calendar";
+import { audienceLabel, cx, DAYS, DAYS_SHORT, KIND, lockKey, plural, timeRange, WEEK_LABEL, WEEK_RO } from "../lib/format";
 import { useApp } from "../store";
 
 function Section({
@@ -51,9 +53,10 @@ export function SettingsView() {
   const { profile, meta } = useApp();
   return (
     <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Setări</h1>
       <ProfilesSection />
       {profile && meta?.schedule && <ClassSection />}
+      <CalendarSection />
       <AppearanceSection />
       {profile && meta?.schedule && <LocksSection />}
       {profile && meta?.schedule && <ChangesSection />}
@@ -69,25 +72,25 @@ function ProfilesSection() {
   const [name, setName] = useState("");
 
   const remove = async () => {
-    if (!profile || !window.confirm(`Delete profile “${profile.name}” and all its settings?`)) return;
+    if (!profile || !window.confirm(`Ștergi profilul „${profile.name}” și toate setările lui?`)) return;
     try {
       await api.deleteProfile(profile.id);
       const list = await refreshProfiles();
       selectProfile(list[0]?.id ?? null);
-      toast("Profile deleted");
+      toast("Profilul a fost șters");
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Could not delete", "error");
+      toast(e instanceof Error ? e.message : "Profilul nu a putut fi șters", "error");
     }
   };
 
   return (
     <Section
-      title="Student profile"
-      description="Each profile has its own group, theme, locked courses and cross-group changes."
+      title="Profil student"
+      description="Fiecare profil are propria grupă, temă, materii blocate și modificări de orar."
       action={
         !creating && (
           <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus className="size-3.5" /> New
+            <Plus className="size-3.5" /> Nou
           </Button>
         )
       }
@@ -119,8 +122,8 @@ function ProfilesSection() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{p.name}</span>
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
-                    {p.group_code ? `${p.group_code}${p.subgroup ? ` · ${p.subgroup}` : ""}` : "No group yet"}
-                    {p.override_count > 0 && ` · ${p.override_count} changes`}
+                    {p.group_code ? `${p.group_code}${p.subgroup ? ` · ${p.subgroup}` : ""}` : "Fără grupă"}
+                    {p.override_count > 0 && ` · ${plural(p.override_count, "modificare", "modificări")}`}
                   </span>
                 </span>
                 {active && <Check className="size-4 text-indigo-600 dark:text-indigo-400" />}
@@ -141,12 +144,19 @@ function ProfilesSection() {
                 setRenaming(false);
               }}
             >
-              <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} autoFocus maxLength={80} />
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={inputClass}
+                autoFocus
+                maxLength={80}
+                aria-label="Nume profil"
+              />
               <Button type="submit" variant="primary">
-                Save
+                Salvează
               </Button>
               <Button type="button" variant="ghost" onClick={() => setRenaming(false)}>
-                Cancel
+                Renunță
               </Button>
             </form>
           ) : (
@@ -159,10 +169,10 @@ function ProfilesSection() {
                   setRenaming(true);
                 }}
               >
-                <Pencil className="size-3.5" /> Rename
+                <Pencil className="size-3.5" /> Redenumește
               </Button>
               <Button size="sm" variant="danger" onClick={remove}>
-                <Trash2 className="size-3.5" /> Delete profile
+                <Trash2 className="size-3.5" /> Șterge profilul
               </Button>
             </>
           )}
@@ -174,7 +184,7 @@ function ProfilesSection() {
           <CreateProfileForm compact onCreated={() => setCreating(false)} />
           {creating && profiles.length > 0 && (
             <Button variant="ghost" className="mt-2" onClick={() => setCreating(false)}>
-              Cancel
+              Renunță
             </Button>
           )}
         </div>
@@ -186,37 +196,56 @@ function ProfilesSection() {
 function ClassSection() {
   const { profile, updateProfile, toast } = useApp();
   if (!profile) return null;
-  const week = currentWeek(profile.semester_start);
 
   const change = async (group: string | null, subgroup: string | null) => {
     if (group === profile.group_code && subgroup === profile.subgroup) return;
     if (
       profile.override_count > 0 &&
-      !window.confirm(`Changing your group clears your ${profile.override_count} cross-group change(s). Continue?`)
+      !window.confirm(
+        `Schimbarea grupei șterge ${plural(profile.override_count, "modificare", "modificări")} de orar. Continui?`,
+      )
     )
       return;
     const p = await updateProfile({ group_code: group, subgroup });
-    if (p?.cleared_overrides) toast(`Cleared ${p.cleared_overrides} change(s)`, "info");
+    if (p?.cleared_overrides) toast(`Au fost șterse ${plural(p.cleared_overrides, "modificare", "modificări")}`, "info");
   };
 
   return (
-    <Section title="Group & week" description="Your native timetable is filtered by these.">
+    <Section title="Grupă" description="Orarul tău de bază este filtrat după grupă și subgrupă.">
       <GroupPicker group={profile.group_code} subgroup={profile.subgroup} onChange={change} />
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Semester start date</span>
-          <input
-            type="date"
-            value={profile.semester_start ?? ""}
-            onChange={(e) => void updateProfile({ semester_start: e.target.value || null })}
-            className={inputClass}
-          />
-        </label>
-        <p className="self-end pb-2 text-sm text-slate-500 dark:text-slate-400">
-          {week
-            ? `This is week ${week.number} — ${week.week === "odd" ? "odd (impar)" : "even (par)"}. The timetable opens on it automatically.`
-            : "Optional. Set it to auto-select the current odd/even week (week 1 = odd)."}
-        </p>
+    </Section>
+  );
+}
+
+function CalendarSection() {
+  const { meta } = useApp();
+  const cal = meta?.calendar;
+  if (!cal) return null;
+  const today = todayISO();
+  const parity = parityOf(today, { date: cal.anchor_date, parity: cal.anchor_parity });
+
+  return (
+    <Section
+      title="Calendar"
+      description="Tipul săptămânii (pară / impară) se calculează automat după data de azi, în ora României."
+    >
+      <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10">
+        <CalendarClock className="mt-0.5 size-5 shrink-0 text-indigo-500" />
+        <div className="text-sm">
+          <div>
+            Azi este{" "}
+            <b>
+              {DAYS[weekdayOf(today)].toLowerCase()}, {formatDayMonth(today)}
+            </b>
+            , în săptămâna <b>{formatWeekRange(mondayOf(today))}</b>, care este{" "}
+            <b>{WEEK_LABEL[parity]} ({WEEK_RO[parity]})</b>.
+          </div>
+          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Referință: săptămâna {formatWeekRange(mondayOf(cal.anchor_date))} este {WEEK_LABEL[cal.anchor_parity]};
+            săptămânile alternează de fiecare luni. Fus orar: {cal.timezone}. Administratorul poate schimba referința prin
+            variabilele <code>WEEK_ANCHOR_DATE</code> și <code>WEEK_ANCHOR_PARITY</code>.
+          </div>
+        </div>
       </div>
     </Section>
   );
@@ -225,16 +254,37 @@ function ClassSection() {
 function AppearanceSection() {
   const { theme, setTheme } = useApp();
   return (
-    <Section title="Appearance" description="System follows your device's light/dark setting.">
+    <Section title="Aspect" description="„Sistem” urmează setarea de luminos/întunecat a dispozitivului.">
       <Segmented<Theme>
-        label="Theme"
+        label="Temă"
         value={theme}
         onChange={setTheme}
         className="w-full sm:w-auto"
         options={[
-          { value: "system", label: <span className="flex items-center justify-center gap-1.5"><Monitor className="size-4" /> System</span> },
-          { value: "light", label: <span className="flex items-center justify-center gap-1.5"><Sun className="size-4" /> Light</span> },
-          { value: "dark", label: <span className="flex items-center justify-center gap-1.5"><Moon className="size-4" /> Dark</span> },
+          {
+            value: "system",
+            label: (
+              <span className="flex items-center justify-center gap-1.5">
+                <Monitor className="size-4" /> Sistem
+              </span>
+            ),
+          },
+          {
+            value: "light",
+            label: (
+              <span className="flex items-center justify-center gap-1.5">
+                <Sun className="size-4" /> Luminos
+              </span>
+            ),
+          },
+          {
+            value: "dark",
+            label: (
+              <span className="flex items-center justify-center gap-1.5">
+                <Moon className="size-4" /> Întunecat
+              </span>
+            ),
+          },
         ]}
       />
     </Section>
@@ -251,7 +301,11 @@ function LocksSection() {
 
   const save = async (next: Set<string>) => {
     const p = await updateProfile({ locked: [...next] });
-    if (p?.cleared_overrides) toast(`Removed ${p.cleared_overrides} change(s) for locked courses`, "info");
+    if (p?.cleared_overrides)
+      toast(
+        `Au fost eliminate ${plural(p.cleared_overrides, "modificare", "modificări")} pentru materiile blocate`,
+        "info",
+      );
   };
   const toggle = (key: string) => {
     const next = new Set(locked);
@@ -270,8 +324,8 @@ function LocksSection() {
 
   return (
     <Section
-      title="Locked courses"
-      description="Locked classes have mandatory attendance with your own group: they can't be swapped or pulled from other groups."
+      title="Materii blocate"
+      description="Activitățile blocate au prezență obligatorie cu grupa ta: nu pot fi mutate și nu pot fi preluate de la alte grupe."
       action={
         locked.size > 0 && (
           <Badge tone="amber">
@@ -307,7 +361,11 @@ function LocksSection() {
                   );
                 })}
               </div>
-              <Switch checked={all} onChange={(v) => toggleCourse(c.course, c.kinds, v)} label={`Lock all ${c.course}`} />
+              <Switch
+                checked={all}
+                onChange={(v) => toggleCourse(c.course, c.kinds, v)}
+                label={`Blochează toate activitățile ${c.course}`}
+              />
             </div>
           );
         })}
@@ -319,7 +377,7 @@ function LocksSection() {
           onChange={(e) => setShowAll(e.target.checked)}
           className="size-4 rounded accent-indigo-600"
         />
-        Show courses from all groups
+        Arată materiile tuturor grupelor
       </label>
     </Section>
   );
@@ -327,15 +385,18 @@ function LocksSection() {
 
 function OverrideLine({ o }: { o: OverrideInfo }) {
   const t = o.target;
-  if (!t) return <span className="text-slate-500">{o.target_key.split("|").slice(4).join(" · ")} (no longer in timetable)</span>;
+  if (!t)
+    return (
+      <span className="text-slate-500">{o.target_key.split("|").slice(4).join(" · ")} (nu mai există în orar)</span>
+    );
   return (
     <span>
-      <b>{t.course}</b> {KIND[t.kind].label.toLowerCase()} · {DAYS_SHORT[t.day]} {timeRange(t)} ·{" "}
-      {WEEK_LABEL[t.week].toLowerCase()} wk · with {audienceLabel(t)}
+      <b>{t.course}</b> {KIND[t.kind].label.toLowerCase()} · {DAYS_SHORT[t.day]} {timeRange(t)} · săpt.{" "}
+      {WEEK_LABEL[t.week]} · cu {audienceLabel(t)}
       {o.action === "swap" && o.source && (
         <span className="text-slate-500 dark:text-slate-400">
           {" "}
-          (instead of {DAYS_SHORT[o.source.day]} {timeRange(o.source)})
+          (în loc de {DAYS_SHORT[o.source.day]} {timeRange(o.source)})
         </span>
       )}
     </span>
@@ -362,24 +423,25 @@ function ChangesSection() {
 
   const remove = async (id: number) => {
     await api.removeOverride(profile.id, id);
-    toast("Change removed");
+    toast("Modificarea a fost eliminată");
     bump();
   };
   const clearAll = async () => {
-    if (!window.confirm("Remove all swaps and extra classes?")) return;
+    if (!window.confirm("Elimini toate schimburile și orele suplimentare?")) return;
     await api.clearOverrides(profile.id);
-    toast("All changes cleared");
+    toast("Toate modificările au fost eliminate");
     bump();
   };
 
   return (
     <Section
-      title="Cross-schedule changes"
-      description="Classes you swapped to or added from other groups."
+      title="Modificări de orar"
+      description="Orele mutate la alte grupe sau adăugate suplimentar."
       action={
-        list && list.length > 0 && (
+        list &&
+        list.length > 0 && (
           <Button size="sm" variant="ghost" onClick={clearAll}>
-            Clear all
+            Elimină tot
           </Button>
         )
       }
@@ -388,7 +450,7 @@ function ChangesSection() {
         <Spinner />
       ) : list.length === 0 ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          No changes yet. Tap a class in <i>My week</i> to find alternatives in other groups.
+          Nicio modificare încă. Apasă pe o oră din <i>Orarul meu</i> pentru a vedea alternative la alte grupe.
         </p>
       ) : (
         <ul className="space-y-2">
@@ -411,14 +473,14 @@ function ChangesSection() {
               )}
               <div className="min-w-0 flex-1">
                 <div className="mb-0.5 text-xs font-medium tracking-wide text-slate-400 uppercase">
-                  {o.stale ? "Outdated" : o.action === "swap" ? "Swap" : "Extra"}
+                  {o.stale ? "Depășită" : o.action === "swap" ? "Schimb" : "Suplimentară"}
                 </div>
                 <OverrideLine o={o} />
               </div>
               <button
                 onClick={() => void remove(o.id)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-white/10"
-                aria-label="Remove change"
+                aria-label="Elimină modificarea"
               >
                 <Trash2 className="size-4" />
               </button>
@@ -455,15 +517,15 @@ function ScheduleFileSection() {
       bump();
       toast(msg);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed", "error");
+      toast(e instanceof Error ? e.message : "Operația a eșuat", "error");
     }
   };
 
   return (
     <Section
       id="schedule-file"
-      title="Timetable file"
-      description="Upload a new revision of the IESC Excel timetable. Your swaps are kept when the same classes still exist."
+      title="Fișierul orarului"
+      description="Încarcă o versiune nouă a orarului IESC în Excel. Schimburile tale se păstrează dacă orele respective există în continuare."
     >
       {active && (
         <div className="mb-4 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10">
@@ -472,15 +534,18 @@ function ScheduleFileSection() {
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{active.name}</div>
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                {active.stats.groups} groups · {active.stats.courses} courses · {active.stats.sessions} class slots ·
-                uploaded {new Date(active.uploaded_at).toLocaleDateString()}
+                {plural(active.stats.groups, "grupă", "grupe")} · {plural(active.stats.courses, "materie", "materii")} ·{" "}
+                {plural(active.stats.sessions, "interval orar", "intervale orare")} · încărcat la{" "}
+                {new Date(active.uploaded_at).toLocaleDateString("ro-RO", { timeZone: "Europe/Bucharest" })}
               </div>
             </div>
-            <Badge tone="indigo">Active</Badge>
+            <Badge tone="indigo">Activ</Badge>
           </div>
           {active.stats.warnings.length > 0 && (
             <details className="mt-2 text-xs text-amber-700 dark:text-amber-300">
-              <summary className="cursor-pointer">{active.stats.warnings.length} parser warning(s)</summary>
+              <summary className="cursor-pointer">
+                {plural(active.stats.warnings.length, "avertisment", "avertismente")} la import
+              </summary>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">
                 {active.stats.warnings.map((w, i) => (
                   <li key={i}>{w}</li>
@@ -494,7 +559,7 @@ function ScheduleFileSection() {
 
       {list && list.length > 1 && (
         <div className="mt-5">
-          <h3 className="mb-2 text-sm font-semibold">Previous uploads</h3>
+          <h3 className="mb-2 text-sm font-semibold">Încărcări anterioare</h3>
           <ul className="divide-y divide-slate-100 dark:divide-white/5">
             {list
               .filter((s) => !s.is_active)
@@ -503,18 +568,19 @@ function ScheduleFileSection() {
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm">{s.name}</div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {new Date(s.uploaded_at).toLocaleString()} · {s.stats.sessions} slots
+                      {new Date(s.uploaded_at).toLocaleString("ro-RO", { timeZone: "Europe/Bucharest" })} ·{" "}
+                      {plural(s.stats.sessions, "interval", "intervale")}
                     </div>
                   </div>
-                  <Button size="sm" onClick={() => act(() => api.activateSchedule(s.id), "Timetable switched")}>
-                    Use
+                  <Button size="sm" onClick={() => act(() => api.activateSchedule(s.id), "Orarul activ a fost schimbat")}>
+                    Folosește
                   </Button>
                   <button
                     onClick={() =>
-                      window.confirm(`Delete “${s.name}”?`) && act(() => api.deleteSchedule(s.id), "Upload deleted")
+                      window.confirm(`Ștergi „${s.name}”?`) && act(() => api.deleteSchedule(s.id), "Încărcarea a fost ștearsă")
                     }
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-white/10"
-                    aria-label={`Delete ${s.name}`}
+                    aria-label={`Șterge ${s.name}`}
                   >
                     <Trash2 className="size-4" />
                   </button>

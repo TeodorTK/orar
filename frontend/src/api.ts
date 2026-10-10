@@ -18,7 +18,24 @@ export interface ScheduleInfo {
   };
 }
 
+export interface WeekInfo {
+  date: string;
+  week_start: string;
+  week_end: string;
+  parity: Week;
+  days: string[];
+}
+
+export interface CalendarInfo {
+  timezone: string;
+  anchor_date: string;
+  anchor_parity: Week;
+  today: string;
+  current: WeekInfo;
+}
+
 export interface Meta {
+  calendar: CalendarInfo;
   schedule: ScheduleInfo | null;
   upload_protected: boolean;
   max_upload_mb: number;
@@ -35,7 +52,6 @@ export interface Profile {
   subgroup: string | null;
   theme: Theme;
   locked: string[];
-  semester_start: string | null;
   created_at: string;
   updated_at: string;
   override_count: number;
@@ -94,6 +110,7 @@ export interface OverrideInfo {
 
 export interface Timetable {
   schedule_id: number;
+  calendar: WeekInfo;
   week: Week;
   items: TimetableItem[];
   stale_overrides: OverrideInfo[];
@@ -142,7 +159,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     res = await fetch(path, { ...init, headers });
   } catch {
-    throw new ApiError(0, "network", "Can't reach the server. Check your connection.");
+    throw new ApiError(0, "network", "Serverul nu poate fi accesat. Verifică conexiunea la internet.");
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -152,8 +169,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       typeof d === "string"
         ? d
         : Array.isArray(d)
-          ? d.map((e: { msg?: string }) => e.msg).join(", ")
-          : (d?.message ?? `Request failed (${res.status})`);
+          ? "Datele introduse nu sunt valide."
+          : (d?.message ?? `Cererea a eșuat (${res.status})`);
     throw new ApiError(res.status, d?.code ?? "error", message);
   }
   return data as T;
@@ -188,7 +205,8 @@ export const api = {
     request<Profile>(`/api/profiles/${id}`, { method: "PATCH", body: json(body) }),
   deleteProfile: (id: number) => request<void>(`/api/profiles/${id}`, { method: "DELETE" }),
 
-  timetable: (id: number, week: Week) => request<Timetable>(`/api/profiles/${id}/timetable${qs({ week })}`),
+  /** Timetable for the calendar week containing `date` (YYYY-MM-DD); parity is derived server-side. */
+  timetable: (id: number, date: string) => request<Timetable>(`/api/profiles/${id}/timetable${qs({ date })}`),
   alternatives: (id: number, sessionId: number) =>
     request<{ source: Offering; locked: boolean; alternatives: AnnotatedOffering[] }>(
       `/api/profiles/${id}/alternatives/${sessionId}`,

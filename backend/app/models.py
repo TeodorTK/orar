@@ -1,6 +1,6 @@
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -72,7 +72,6 @@ class Profile(Base):
     theme: Mapped[str] = mapped_column(String(10), default="system")  # system | light | dark
     # Lock keys "COURSE|KIND" — locked classes can't be swapped or pulled from other groups.
     locked: Mapped[list] = mapped_column(JSON, default=list)
-    semester_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

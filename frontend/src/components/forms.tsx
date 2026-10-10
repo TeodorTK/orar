@@ -1,7 +1,7 @@
 import { FileSpreadsheet, KeyRound, Upload } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { api, ApiError, getUploadToken, setUploadToken } from "../api";
-import { cx } from "../lib/format";
+import { cx, plural } from "../lib/format";
 import { useApp } from "../store";
 import { Button, inputClass, Segmented } from "./ui";
 
@@ -22,7 +22,7 @@ export function GroupPicker({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium">Group</span>
+        <span className="mb-1.5 block text-sm font-medium">Grupă</span>
         <select
           value={group ?? ""}
           onChange={(e) => {
@@ -31,28 +31,28 @@ export function GroupPicker({
           }}
           className={inputClass}
         >
-          <option value="">Select your group…</option>
+          <option value="">Alege grupa…</option>
           {groups.map((g) => (
             <option key={g.code} value={g.code}>
               {g.code}
               {g.specialization ? ` · ${g.specialization}` : ""}
-              {g.year ? ` · year ${g.year}` : ""}
+              {g.year ? ` · anul ${g.year}` : ""}
             </option>
           ))}
         </select>
       </label>
       <div>
-        <span className="mb-1.5 block text-sm font-medium">Subgroup</span>
+        <span className="mb-1.5 block text-sm font-medium">Subgrupă</span>
         {subgroups.length ? (
           <Segmented
-            label="Subgroup"
+            label="Subgrupă"
             value={subgroup ?? ""}
             onChange={(v) => onChange(group, v || null)}
-            options={[...subgroups.map((s) => ({ value: s, label: s })), { value: "", label: "All" }]}
+            options={[...subgroups.map((s) => ({ value: s, label: s })), { value: "", label: "Toate" }]}
             className="w-full"
           />
         ) : (
-          <p className="py-2 text-sm text-slate-400">{group ? "No subgroups" : "Pick a group first"}</p>
+          <p className="py-2 text-sm text-slate-400">{group ? "Fără subgrupe" : "Alege mai întâi grupa"}</p>
         )}
       </div>
     </div>
@@ -74,11 +74,11 @@ export function CreateProfileForm({ onCreated, compact }: { onCreated?: () => vo
       const p = await api.createProfile({ name: name.trim(), group_code: group, subgroup, theme });
       await refreshProfiles();
       selectProfile(p.id);
-      toast(`Profile “${p.name}” created`);
+      toast(`Profilul „${p.name}” a fost creat`);
       setName("");
       onCreated?.();
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Could not create profile", "error");
+      toast(err instanceof Error ? err.message : "Profilul nu a putut fi creat", "error");
     } finally {
       setSaving(false);
     }
@@ -87,11 +87,11 @@ export function CreateProfileForm({ onCreated, compact }: { onCreated?: () => vo
   return (
     <form onSubmit={submit} className="space-y-4">
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium">Your name</span>
+        <span className="mb-1.5 block text-sm font-medium">Numele tău</span>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Andrei"
+          placeholder="ex. Andrei"
           maxLength={80}
           required
           autoFocus={!compact}
@@ -107,7 +107,7 @@ export function CreateProfileForm({ onCreated, compact }: { onCreated?: () => vo
         }}
       />
       <Button type="submit" variant="primary" loading={saving} disabled={!name.trim()} className="w-full sm:w-auto">
-        Create profile
+        Creează profilul
       </Button>
     </form>
   );
@@ -126,11 +126,11 @@ export function UploadCard({ onUploaded }: { onUploaded?: () => void }) {
     if (!file) return;
     setError(null);
     if (!/\.xls[xm]$/i.test(file.name)) {
-      setError("Please choose an Excel .xlsx file.");
+      setError("Alege un fișier Excel .xlsx.");
       return;
     }
     if (meta && file.size > meta.max_upload_mb * 1024 * 1024) {
-      setError(`File is larger than ${meta.max_upload_mb} MB.`);
+      setError(`Fișierul depășește ${meta.max_upload_mb} MB.`);
       return;
     }
     setBusy(true);
@@ -138,12 +138,12 @@ export function UploadCard({ onUploaded }: { onUploaded?: () => void }) {
       const s = await api.uploadSchedule(file);
       await refreshMeta();
       bump();
-      toast(`Imported ${s.stats.sessions} class slots across ${s.stats.groups} groups`);
-      if (s.stats.warnings.length) toast(`${s.stats.warnings.length} parser warning(s) — see Settings`, "info");
+      toast(`Au fost importate ${plural(s.stats.sessions, "interval orar", "intervale orare")} pentru ${plural(s.stats.groups, "grupă", "grupe")}`);
+      if (s.stats.warnings.length) toast(`${plural(s.stats.warnings.length, "avertisment", "avertismente")} la import — vezi Setări`, "info");
       onUploaded?.();
     } catch (e) {
       if (e instanceof ApiError && e.code === "bad_token") setNeedsToken(true);
-      setError(e instanceof Error ? e.message : "Upload failed");
+      setError(e instanceof Error ? e.message : "Încărcarea a eșuat");
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -179,9 +179,9 @@ export function UploadCard({ onUploaded }: { onUploaded?: () => void }) {
         <div className="mb-3 rounded-xl bg-emerald-50 p-2.5 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
           {busy ? <Upload className="size-6 animate-bounce" /> : <FileSpreadsheet className="size-6" />}
         </div>
-        <div className="text-sm font-medium">{busy ? "Importing…" : "Drop the IESC timetable here"}</div>
+        <div className="text-sm font-medium">{busy ? "Se importă…" : "Trage aici orarul IESC"}</div>
         <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          or click to choose an .xlsx file (max {meta?.max_upload_mb ?? 5} MB)
+          sau apasă pentru a alege un fișier .xlsx (max. {meta?.max_upload_mb ?? 5} MB)
         </div>
         <input
           ref={input}
@@ -201,7 +201,8 @@ export function UploadCard({ onUploaded }: { onUploaded?: () => void }) {
               setToken(e.target.value);
               setUploadToken(e.target.value);
             }}
-            placeholder="Upload token (set by the admin)"
+            placeholder="Token de încărcare (setat de administrator)"
+            aria-label="Token de încărcare"
             className={inputClass}
             autoComplete="off"
           />

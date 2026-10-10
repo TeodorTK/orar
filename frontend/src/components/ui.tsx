@@ -149,7 +149,7 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
 }
 
 export function Spinner({ className }: { className?: string }) {
-  return <Loader2 className={cx("size-5 animate-spin text-slate-400", className)} aria-label="Loading" />;
+  return <Loader2 className={cx("size-5 animate-spin text-slate-400", className)} aria-label="Se încarcă" />;
 }
 
 /** Bottom sheet on phones, centered dialog on larger screens. */
@@ -209,7 +209,7 @@ export function Sheet({
           <button
             onClick={onClose}
             className="-mr-1 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-200"
-            aria-label="Close"
+            aria-label="Închide"
           >
             <X className="size-5" />
           </button>
@@ -247,7 +247,7 @@ export function Toasts() {
               )}
             />
             <span className="flex-1">{t.message}</span>
-            <button onClick={() => dismissToast(t.id)} aria-label="Dismiss" className="text-slate-400 hover:text-white">
+            <button onClick={() => dismissToast(t.id)} aria-label="Închide notificarea" className="text-slate-400 hover:text-white">
               <X className="size-4" />
             </button>
           </div>

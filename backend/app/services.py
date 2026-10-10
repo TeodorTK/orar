@@ -18,6 +18,7 @@ from .models import ClassSession, Override, Profile, Schedule
 from .parser import ParsedSchedule, norm
 
 WEEKS = ("odd", "even")
+_KIND_RO = {"C": "curs", "S": "seminar", "L": "laborator", "P": "proiect", "O": "altele"}
 
 
 def other_week(week: str) -> str:
@@ -366,11 +367,11 @@ class _Ctx:
 def alternatives(idx: ScheduleIndex, profile: Profile, session_id: int) -> dict:
     src = idx.by_id.get(session_id)
     if src is None:
-        raise OverrideError(404, "not_found", "Class not found in the active schedule.")
+        raise OverrideError(404, "not_found", "Ora nu există în orarul activ.")
     ctx = _Ctx(idx, profile)
     native_phys = ctx.native_phys
     if src.phys not in native_phys:
-        raise OverrideError(400, "not_native", "This class is not part of your own schedule.")
+        raise OverrideError(400, "not_native", "Această oră nu face parte din orarul tău.")
     candidates = _dedupe_phys(
         s for s in idx.sessions if s.course == src.course and s.kind == src.kind and s.phys not in native_phys
     )
@@ -439,22 +440,22 @@ def create_overrides(
 ) -> list[Override]:
     target = idx.by_id.get(target_id)
     if target is None:
-        raise OverrideError(404, "not_found", "Selected class not found in the active schedule.")
+        raise OverrideError(404, "not_found", "Ora selectată nu există în orarul activ.")
     native_phys = {s.phys for s in idx.natives(profile)}
     if target.phys in native_phys:
-        raise OverrideError(400, "already_native", "You already attend this class.")
+        raise OverrideError(400, "already_native", "Participi deja la această oră.")
     if _is_locked(profile, target):
-        raise OverrideError(403, "locked", f"{target.course} ({target.kind}) is locked — it can't be cross-scheduled.")
+        raise OverrideError(403, "locked", f"{target.course} ({_KIND_RO.get(target.kind, target.kind)}) este blocat — nu poate fi mutat la altă grupă.")
 
     source = None
     if action == "swap":
         source = idx.by_id.get(source_id) if source_id is not None else None
         if source is None or source.phys not in native_phys:
-            raise OverrideError(400, "not_native", "Pick one of your own classes to swap.")
+            raise OverrideError(400, "not_native", "Alege una dintre orele tale pentru schimb.")
         if (source.course, source.kind) != (target.course, target.kind):
-            raise OverrideError(400, "mismatch", "You can only swap to the same course and class type.")
+            raise OverrideError(400, "mismatch", "Poți schimba doar cu aceeași materie și același tip de activitate.")
         if _is_locked(profile, source):
-            raise OverrideError(403, "locked", f"{source.course} ({source.kind}) is locked to your group.")
+            raise OverrideError(403, "locked", f"{source.course} ({_KIND_RO.get(source.kind, source.kind)}) este blocat la grupa ta.")
 
     pairs: list[tuple[S | None, S]] = [(source, target)]
     if both_weeks:
@@ -470,9 +471,9 @@ def create_overrides(
             if r.stale:
                 continue
             if r.target.phys == tgt.phys:
-                raise OverrideError(409, "duplicate", "This class is already in your schedule.")
+                raise OverrideError(409, "duplicate", "Ora este deja în orarul tău.")
             if src is not None and r.source is not None and r.source.phys == src.phys:
-                raise OverrideError(409, "already_moved", "This class has already been swapped. Undo that first.")
+                raise OverrideError(409, "already_moved", "Ora a fost deja schimbată. Anulează mai întâi schimbul existent.")
         if not force:
             active = _active_sessions(idx, profile, resolved, tgt.week)
             clash = [a for a in active if a.overlaps(tgt) and (src is None or a.phys != src.phys)]
@@ -480,7 +481,7 @@ def create_overrides(
                 c = clash[0]
                 raise OverrideError(
                     409, "conflict",
-                    f"Overlaps with {c.course} ({c.kind}) on the same slot. Add anyway?",
+                    f"Se suprapune cu {c.course} ({_KIND_RO.get(c.kind, c.kind)}) în același interval. Adaugi oricum?",
                 )  # fmt: skip
         o = Override(
             profile_id=profile.id,

@@ -13,9 +13,11 @@ A web app for the IESC faculty timetable. Upload the official Excel file, pick y
 | | |
 |---|---|
 | **Excel import** | Parses the IESC layout: day headers, time slots (`8:00-10:00` …), group / subgroup columns, `par`/`impar` week column, cells like `SD, L, VI1B, Pitu_C_L`. Merged cells are expanded the way the faculty uses them (merged over a group = whole group every week, over a subgroup = that subgroup every week, single cell = one parity only). Upload new revisions any time; old ones are kept and can be re-activated. |
-| **Profiles** | Several students can each create a profile and switch between them. Each profile stores group, subgroup, theme, locked courses, semester start date and cross-schedule changes. |
-| **Settings view** | Profile management, group/subgroup, semester start (auto-selects the current odd/even week), theme (System / Light / Dark), locked courses, list of your changes, timetable file management. |
-| **Dashboard** | Week grid on desktop, one day at a time on phones. Odd/even toggle, today highlight, colour per class type, overlap warnings. |
+| **Profiles** | Several students can each create a profile and switch between them. Each profile stores group, subgroup, theme, locked courses and cross-schedule changes. |
+| **Settings view** | Profile management, group/subgroup, calendar info (today's week and its type), theme (System / Light / Dark), locked courses, list of your changes, timetable file management. |
+| **Dashboard** | Week grid on desktop, one day at a time on phones, with real calendar dates (12 oct, 13 oct …). Previous / next week buttons (or ← →, `T` for today) and an **Azi** button. Today highlight, colour per class type, overlap warnings. |
+| **Automatic par/impar** | The week type is computed from the date in Romanian time (Europe/Bucharest), counting whole Mon–Sun weeks from a configurable anchor week (default: 5–11 Oct 2026 = odd). Navigating to any week picks the right type automatically. |
+| **Romanian UI** | All interface text, buttons, messages and server errors are in Romanian. |
 | **Cross-scheduling** | Tap one of your classes to see the same course and type in other groups/subgroups (this week type or both), with overlap detection, then **Swap to this** or **Add as extra**. "Apply to both weeks" creates the matching change for the other parity. Tap an empty slot to see what other groups have then. **Explore** searches every class by course, professor, room, group, day or type. |
 | **Course locking** | Lock a course per type (e.g. *SD Lab* but not *SD Course*). Locked classes can't be swapped, and the same course can't be pulled from other groups. This is enforced server-side, and locking a course removes any existing changes for it. |
 | **Survives re-uploads** | Changes refer to classes by day, time, group and course, not database IDs, so a corrected timetable keeps your swaps. Changes that no longer match get flagged for review. |
@@ -116,6 +118,9 @@ All state (SQLite database + uploaded files) lives in the `orar-data` volume.
 |---|---|---|
 | `UPLOAD_TOKEN` | *(empty)* | Required for uploading/activating/deleting timetable files (`X-Upload-Token` header). Empty = open. **Set this in production.** |
 | `MAX_UPLOAD_MB` | `5` | Upload size limit |
+| `WEEK_ANCHOR_DATE` | `2026-10-05` | Any date inside a week whose type you know |
+| `WEEK_ANCHOR_PARITY` | `odd` | Type of that week: `odd`/`impar` or `even`/`par` |
+| `TIMEZONE` | `Europe/Bucharest` | Timezone used for "today" |
 | `MAX_PROFILES` | `500` | Safety cap on profiles |
 | `APP_BIND` / `APP_PORT` | `0.0.0.0` / `8000` | Host binding of the app container |
 | `DOMAIN` | — | Domain for the Caddy HTTPS profile |
@@ -157,12 +162,13 @@ Interactive docs: `/api/docs`.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/meta` | active timetable, slots, groups/subgroups, courses |
+| GET | `/api/meta` | active timetable, slots, groups/subgroups, courses, calendar (today, current week, anchor) |
+| GET | `/api/calendar?date=YYYY-MM-DD` | week (Mon–Sun) containing the date and its type (`odd`/`even`) |
 | GET/POST | `/api/schedules` | list / upload `.xlsx` (multipart `file`) |
 | POST/DELETE | `/api/schedules/{id}[/activate]` | switch / delete an upload |
 | GET/POST | `/api/profiles` | list / create |
 | PATCH/DELETE | `/api/profiles/{id}` | update settings (group, theme, `locked`, …) / delete |
-| GET | `/api/profiles/{id}/timetable?week=odd\|even` | effective timetable with swaps, extras, overlaps |
+| GET | `/api/profiles/{id}/timetable?date=YYYY-MM-DD` | effective timetable for that calendar week (type computed from the date; `?week=odd\|even` forces one) |
 | GET | `/api/profiles/{id}/alternatives/{sessionId}` | same course+type in other groups |
 | GET | `/api/classes?profile_id=&q=&week=&day=&start=&kind=&group=` | search all classes |
 | GET/POST/DELETE | `/api/profiles/{id}/overrides[/{oid}]` | list / create (`swap`/`extra`, `both_weeks`, `force`) / remove |

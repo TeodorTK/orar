@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -24,14 +24,13 @@ class ProfileBase(BaseModel):
     subgroup: str | None = Field(default=None, max_length=10)
     theme: Theme = "system"
     locked: list[str] = Field(default_factory=list, max_length=500)
-    semester_start: date | None = None
 
     @field_validator("name")
     @classmethod
     def _strip_name(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("Name cannot be empty")
+            raise ValueError("Numele nu poate fi gol")
         return v
 
     @field_validator("group_code", "subgroup")
@@ -55,13 +54,12 @@ class ProfileUpdate(BaseModel):
     subgroup: str | None = Field(default=None, max_length=10)
     theme: Theme | None = None
     locked: list[str] | None = Field(default=None, max_length=500)
-    semester_start: date | None = None
 
     @field_validator("name")
     @classmethod
     def _strip_name(cls, v: str | None) -> str | None:
         if v is not None and not v.strip():
-            raise ValueError("Name cannot be empty")
+            raise ValueError("Numele nu poate fi gol")
         return v.strip() if v else v
 
     @field_validator("group_code", "subgroup")
@@ -84,7 +82,6 @@ class ProfileOut(BaseModel):
     subgroup: str | None
     theme: Theme
     locked: list[str]
-    semester_start: date | None
     created_at: datetime
     updated_at: datetime
     override_count: int = 0

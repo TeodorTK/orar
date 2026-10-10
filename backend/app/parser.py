@@ -128,7 +128,7 @@ def parse_workbook(data: bytes) -> ParsedSchedule:
     try:
         wb = load_workbook(io.BytesIO(data), data_only=True)
     except Exception as exc:  # openpyxl raises a variety of zip/xml errors
-        raise ScheduleParseError(f"Could not read the Excel file: {exc}") from exc
+        raise ScheduleParseError(f"Fișierul Excel nu a putut fi citit: {exc}") from exc
 
     result = ParsedSchedule()
     errors: list[str] = []
@@ -137,7 +137,7 @@ def parse_workbook(data: bytes) -> ParsedSchedule:
         try:
             sessions, warnings, slots = _parse_sheet(_Sheet(ws))
         except ScheduleParseError as exc:
-            errors.append(f"Sheet '{ws.title}': {exc}")
+            errors.append(f"Foaia '{ws.title}': {exc}")
             continue
         result.sessions.extend(sessions)
         header_slots.update(slots)
@@ -145,8 +145,8 @@ def parse_workbook(data: bytes) -> ParsedSchedule:
         result.sheets.append(ws.title)
 
     if not result.sessions:
-        detail = "; ".join(errors) if errors else "no classes found"
-        raise ScheduleParseError(f"No timetable found in the workbook ({detail}).")
+        detail = "; ".join(errors) if errors else "nu s-au găsit ore"
+        raise ScheduleParseError(f"Nu s-a găsit niciun orar în fișier ({detail}).")
     result.warnings.extend(errors)
 
     # Global ordered slot list, then de-duplicate occurrences.
@@ -177,7 +177,7 @@ def _find_time_row(sh: _Sheet) -> tuple[int, list[tuple[int, str, str]]]:
         if len(cols) > len(best_cols):
             best_row, best_cols = r, cols
     if len(best_cols) < 2:
-        raise ScheduleParseError("could not find a row of time slots (e.g. '8:00-10:00')")
+        raise ScheduleParseError("nu s-a găsit rândul cu intervalele orare (ex. '8:00-10:00')")
     return best_row, best_cols
 
 
@@ -249,7 +249,7 @@ def _classify_meta_cols(sh: _Sheet, time_row: int, first_time_col: int, week_col
                 scores[role] = (hits, c)
     cols = {role: col for role, (_hits, col) in scores.items()}
     if "group" not in cols:
-        raise ScheduleParseError("could not find the group column (values like '4LF432')")
+        raise ScheduleParseError("nu s-a găsit coloana grupelor (valori ca '4LF432')")
     # A column can only play one role; group wins.
     for role in ("subgroup", "year", "specialization"):
         if cols.get(role) == cols["group"]:
@@ -286,9 +286,9 @@ def _parse_sheet(sh: _Sheet) -> tuple[list[ParsedSession], list[str], set[tuple[
     week_col = _find_week_col(sh, time_row, time_col_set)
     meta = _classify_meta_cols(sh, time_row, min(time_col_set), week_col)
     if week_col is None:
-        warnings.append("no week-type column (par/impar) found — classes apply to both weeks")
+        warnings.append("nu s-a găsit coloana tip săptămână (par/impar) — orele se aplică ambelor săptămâni")
     if "subgroup" not in meta:
-        warnings.append("no subgroup column found — classes apply to the whole group")
+        warnings.append("nu s-a găsit coloana subgrupelor — orele se aplică întregii grupe")
 
     sessions: list[ParsedSession] = []
     for r in range(time_row + 1, sh.max_row + 1):
@@ -301,7 +301,7 @@ def _parse_sheet(sh: _Sheet) -> tuple[list[ParsedSession], list[str], set[tuple[
         if week_col is not None:
             raw_week = norm(sh.value(r, week_col))
             if raw_week and raw_week not in WEEK_MAP:
-                warnings.append(f"row {r}: unknown week type '{raw_week}', assuming both weeks")
+                warnings.append(f"rândul {r}: tip de săptămână necunoscut '{raw_week}', se consideră ambele săptămâni")
             weeks = [WEEK_MAP[raw_week]] if raw_week in WEEK_MAP else ["odd", "even"]
         else:
             weeks = ["odd", "even"]
@@ -316,7 +316,7 @@ def _parse_sheet(sh: _Sheet) -> tuple[list[ParsedSession], list[str], set[tuple[
                 continue
             for course, kind, room, professor in entries:
                 if kind == "O":
-                    warnings.append(f"unknown class type in '{clean(text)}' (expected C, L, P or S)")
+                    warnings.append(f"tip de activitate necunoscut în '{clean(text)}' (se așteaptă C, L, P sau S)")
                 for week in weeks:
                     sessions.append(
                         ParsedSession(

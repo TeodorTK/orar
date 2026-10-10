@@ -98,7 +98,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const [, list] = await Promise.all([refreshMeta(), refreshProfiles()]);
         if (!list.some((p) => p.id === Number(load(ACTIVE_KEY)))) selectProfile(list[0]?.id ?? null);
       } catch (e) {
-        setError(e instanceof ApiError ? e.message : "Failed to load");
+        setError(e instanceof ApiError ? e.message : "Încărcarea a eșuat");
       } finally {
         setLoading(false);
       }
@@ -127,7 +127,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return updated;
       } catch (e) {
         await refreshProfiles();
-        toast(e instanceof Error ? e.message : "Could not save", "error");
+        toast(e instanceof Error ? e.message : "Modificarea nu a putut fi salvată", "error");
         return null;
       }
     },

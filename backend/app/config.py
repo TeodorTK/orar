@@ -25,6 +25,14 @@ UPLOAD_TOKEN = os.environ.get("UPLOAD_TOKEN", "").strip()
 MAX_UPLOAD_MB = _env_int("MAX_UPLOAD_MB", 5)
 MAX_PROFILES = _env_int("MAX_PROFILES", 500)
 
+# ---- Week parity (săptămână pară / impară) --------------------------------------
+# All "today" calculations use this timezone.
+TIMEZONE = os.environ.get("TIMEZONE", "Europe/Bucharest").strip() or "Europe/Bucharest"
+# Any date inside a week whose parity you know, plus that parity ("odd"/"impar" or "even"/"par").
+# Every other week's parity is derived by counting whole weeks (Mon–Sun) from this anchor.
+WEEK_ANCHOR_DATE = os.environ.get("WEEK_ANCHOR_DATE", "2026-10-05").strip()
+WEEK_ANCHOR_PARITY = os.environ.get("WEEK_ANCHOR_PARITY", "odd").strip().lower()
+
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 
 

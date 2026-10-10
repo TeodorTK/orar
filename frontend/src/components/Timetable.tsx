@@ -1,7 +1,8 @@
 import { Plus } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import type { Meta, TimetableItem, Week } from "../api";
-import { cx, DAYS, DAYS_SHORT, shortTime, todayIndex } from "../lib/format";
+import { addDays, formatDayMonth, type ISODate } from "../lib/calendar";
+import { cx, DAYS, DAYS_SHORT, plural, shortTime } from "../lib/format";
 import { ClassCard } from "./classes";
 import type { SlotRef } from "./sheets";
 
@@ -9,12 +10,15 @@ interface Props {
   items: TimetableItem[];
   slots: Meta["slots"];
   week: Week;
-  isCurrentWeek: boolean;
+  /** Monday of the displayed calendar week */
+  weekStart: ISODate;
+  /** Today's date in Romania */
+  today: ISODate;
   onOpenItem: (item: TimetableItem) => void;
   onOpenSlot: (slot: SlotRef) => void;
 }
 
-export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpenSlot }: Props) {
+export function Timetable({ items, slots, week, weekStart, today, onOpenItem, onOpenSlot }: Props) {
   const days = useMemo(() => {
     const base = [0, 1, 2, 3, 4];
     for (const i of items) if (!base.includes(i.session.day)) base.push(i.session.day);
@@ -30,8 +34,13 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
     return map;
   }, [items]);
 
-  const today = todayIndex();
-  const [day, setDay] = useState(() => (days.includes(today) ? today : 0));
+  const dateOf = (d: number) => addDays(weekStart, d);
+  const isToday = (d: number) => dateOf(d) === today;
+  const todayIdx = days.find(isToday);
+  const [day, setDay] = useState(todayIdx ?? 0);
+
+  const openSlot = (d: number, slot: Meta["slots"][number]) =>
+    onOpenSlot({ day: d, start: slot.start, end: slot.end, week, date: dateOf(d) });
 
   return (
     <>
@@ -47,14 +56,23 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
               <div
                 key={d}
                 className={cx(
-                  "border-b border-l border-slate-100 px-3 py-3 text-sm font-semibold dark:border-white/5",
-                  isCurrentWeek && d === today && "text-indigo-600 dark:text-indigo-400",
+                  "flex items-baseline gap-2 border-b border-l border-slate-100 px-3 py-2.5 dark:border-white/5",
+                  isToday(d) && "text-indigo-600 dark:text-indigo-400",
                 )}
+                title={`${DAYS[d]}, ${formatDayMonth(dateOf(d))}`}
               >
-                {DAYS[d]}
-                {isCurrentWeek && d === today && (
-                  <span className="ml-2 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    Today
+                <span className="text-base font-semibold tabular-nums">{formatDayMonth(dateOf(d))}</span>
+                <span
+                  className={cx(
+                    "text-xs font-medium",
+                    isToday(d) ? "text-indigo-500 dark:text-indigo-400" : "text-slate-400 dark:text-slate-500",
+                  )}
+                >
+                  {DAYS_SHORT[d]}
+                </span>
+                {isToday(d) && (
+                  <span className="ml-auto rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    Azi
                   </span>
                 )}
               </div>
@@ -72,7 +90,7 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
                       key={d}
                       className={cx(
                         "group/cell min-h-[5.5rem] space-y-1.5 border-t border-l border-slate-100 p-1.5 dark:border-white/5",
-                        isCurrentWeek && d === today && "bg-indigo-50/40 dark:bg-indigo-500/[0.04]",
+                        isToday(d) && "bg-indigo-50/40 dark:bg-indigo-500/[0.04]",
                       )}
                     >
                       {here.map((i) => (
@@ -80,12 +98,12 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
                       ))}
                       {here.every((i) => i.status === "moved") && (
                         <button
-                          onClick={() => onOpenSlot({ day: d, start: slot.start, end: slot.end, week })}
+                          onClick={() => openSlot(d, slot)}
                           className={cx(
                             "flex w-full items-center justify-center rounded-xl text-slate-300 opacity-0 transition hover:bg-slate-50 hover:text-indigo-500 focus-visible:opacity-100 group-hover/cell:opacity-100 dark:text-slate-600 dark:hover:bg-white/5",
                             here.length ? "h-8" : "h-full min-h-[4.5rem]",
                           )}
-                          aria-label={`Find classes ${DAYS[d]} ${slot.start}`}
+                          aria-label={`Caută ore ${DAYS[d]} ${formatDayMonth(dateOf(d))}, ${shortTime(slot.start)}`}
                         >
                           <Plus className="size-5" />
                         </button>
@@ -108,16 +126,27 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
               <button
                 key={d}
                 onClick={() => setDay(d)}
+                aria-pressed={d === day}
+                aria-label={`${DAYS[d]}, ${formatDayMonth(dateOf(d))}, ${plural(count, "oră", "ore")}`}
                 className={cx(
-                  "flex min-w-[3.6rem] flex-1 flex-col items-center rounded-xl px-2 py-2 text-xs font-medium transition",
+                  "relative flex min-w-[3.6rem] flex-1 flex-col items-center rounded-xl px-1.5 py-2 transition",
                   d === day
                     ? "bg-indigo-600 text-white shadow-sm"
-                    : "bg-white text-slate-600 ring-1 ring-slate-200 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10",
+                    : "bg-white text-slate-700 ring-1 ring-slate-200 dark:bg-white/5 dark:text-slate-200 dark:ring-white/10",
+                  isToday(d) && d !== day && "ring-2 ring-indigo-400 dark:ring-indigo-500",
                 )}
               >
-                <span className="text-[13px] font-semibold">{DAYS_SHORT[d]}</span>
-                <span className={cx("mt-0.5 text-[10px]", d === day ? "text-indigo-100" : "text-slate-400")}>
-                  {isCurrentWeek && d === today ? "today" : `${count} class${count === 1 ? "" : "es"}`}
+                <span className={cx("text-[10px] font-medium uppercase", d === day ? "text-indigo-100" : "text-slate-400")}>
+                  {isToday(d) ? "Azi" : DAYS_SHORT[d]}
+                </span>
+                <span className="text-[13px] font-semibold tabular-nums">{formatDayMonth(dateOf(d))}</span>
+                <span className="mt-1 flex h-1.5 gap-0.5">
+                  {Array.from({ length: Math.min(count, 5) }, (_, k) => (
+                    <span
+                      key={k}
+                      className={cx("size-1 rounded-full", d === day ? "bg-indigo-200" : "bg-slate-300 dark:bg-slate-600")}
+                    />
+                  ))}
                 </span>
               </button>
             );
@@ -138,10 +167,10 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
                   ))}
                   {free && (
                     <button
-                      onClick={() => onOpenSlot({ day, start: slot.start, end: slot.end, week })}
+                      onClick={() => openSlot(day, slot)}
                       className="flex h-10 w-full items-center gap-2 rounded-xl border border-dashed border-slate-200 px-3 text-xs text-slate-400 transition hover:border-indigo-300 hover:text-indigo-500 dark:border-white/10"
                     >
-                      <Plus className="size-3.5" /> Free — find a class
+                      <Plus className="size-3.5" /> Liber — caută o oră
                     </button>
                   )}
                 </div>
@@ -153,4 +182,3 @@ export function Timetable({ items, slots, week, isCurrentWeek, onOpenItem, onOpe
     </>
   );
 }
-

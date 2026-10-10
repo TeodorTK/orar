@@ -1,7 +1,8 @@
 import { ArrowRightLeft, Lock, Plus, SearchX, Undo2, Unlock } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type AnnotatedOffering, type TimetableItem, type Week } from "../api";
-import { audienceLabel, DAYS, KIND, lockKey, shortTime, timeRange, WEEK_LABEL, WEEK_RO } from "../lib/format";
+import { addDays, formatDayMonth, type ISODate } from "../lib/calendar";
+import { audienceLabel, DAYS, DAYS_SHORT, KIND, lockKey, shortTime, timeRange, WEEK_LABEL } from "../lib/format";
 import { useApp } from "../store";
 import { OfferingMeta, OfferingRow, StatusBadges } from "./classes";
 import { Badge, Button, KindPill, Segmented, Sheet, Spinner, Switch } from "./ui";
@@ -26,7 +27,7 @@ export function useOverrideAction() {
         bump();
         return true;
       } catch (e) {
-        toast(e instanceof Error ? e.message : "Something went wrong", "error");
+        toast(e instanceof Error ? e.message : "A apărut o eroare", "error");
         return false;
       }
     },
@@ -44,7 +45,7 @@ function useRemoveOverride() {
         toast(message);
         bump();
       } catch (e) {
-        toast(e instanceof Error ? e.message : "Could not undo", "error");
+        toast(e instanceof Error ? e.message : "Nu s-a putut anula", "error");
       }
     },
     [profile, toast, bump],
@@ -60,7 +61,22 @@ function InfoBox({ children, tone = "slate" }: { children: ReactNode; tone?: "sl
   return <div className={`rounded-xl p-3 text-sm ring-1 ${tones[tone]}`}>{children}</div>;
 }
 
-export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onClose: () => void }) {
+/** "Marți, 13 oct · 12:00–14:00 · săptămână impară" */
+function whenLabel(day: number, start: string, end: string, week: Week, date?: ISODate) {
+  const d = date ? `${DAYS[day]}, ${formatDayMonth(date)}` : DAYS[day];
+  return `${d} · ${shortTime(start)}–${shortTime(end)} · săptămână ${WEEK_LABEL[week]}`;
+}
+
+export function ClassSheet({
+  item,
+  weekStart,
+  onClose,
+}: {
+  item: TimetableItem | null;
+  /** Monday of the displayed week, to show the class's actual date */
+  weekStart?: ISODate;
+  onClose: () => void;
+}) {
   const { profile, updateProfile } = useApp();
   const addOverride = useOverrideAction();
   const removeOverride = useRemoveOverride();
@@ -89,6 +105,8 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
 
   if (!item || !s) return <Sheet open={false} onClose={onClose} title="">{null}</Sheet>;
 
+  const kindLower = KIND[s.kind].label.toLowerCase();
+
   const toggleLock = () => {
     if (!profile) return;
     const key = lockKey(s.course, s.kind);
@@ -115,7 +133,7 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
           {s.course} <KindPill kind={s.kind} />
         </span>
       }
-      subtitle={`${DAYS[s.day]} · ${timeRange(s)} · ${WEEK_LABEL[s.week]} week (${WEEK_RO[s.week]})`}
+      subtitle={whenLabel(s.day, s.start, s.end, s.week, weekStart && addDays(weekStart, s.day))}
     >
       <div className="space-y-4">
         <div>
@@ -128,16 +146,16 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
         {item.status === "moved" && item.moved_to && item.override_id && (
           <InfoBox tone="violet">
             <p>
-              You're attending this with <b>{audienceLabel(item.moved_to)}</b> on {DAYS[item.moved_to.day]},{" "}
-              {timeRange(item.moved_to)} ({WEEK_LABEL[item.moved_to.week].toLowerCase()} week) instead.
+              Participi la această oră cu <b>{audienceLabel(item.moved_to)}</b>, {DAYS[item.moved_to.day].toLowerCase()}{" "}
+              {timeRange(item.moved_to)} (săptămână {WEEK_LABEL[item.moved_to.week]}).
             </p>
             <Button
               size="sm"
               className="mt-2"
               loading={busy === "undo"}
-              onClick={() => run("undo", () => removeOverride(item.override_id!, "Swap undone"))}
+              onClick={() => run("undo", () => removeOverride(item.override_id!, "Schimbul a fost anulat"))}
             >
-              <Undo2 className="size-3.5" /> Undo swap
+              <Undo2 className="size-3.5" /> Anulează schimbul
             </Button>
           </InfoBox>
         )}
@@ -147,12 +165,12 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
             <p>
               {item.status === "swap" && item.replaces ? (
                 <>
-                  Pulled from <b>{audienceLabel(s)}</b>. Replaces your class on {DAYS[item.replaces.day]},{" "}
-                  {timeRange(item.replaces)}.
+                  Preluată de la <b>{audienceLabel(s)}</b>. Înlocuiește ora ta de{" "}
+                  {DAYS[item.replaces.day].toLowerCase()}, {timeRange(item.replaces)}.
                 </>
               ) : (
                 <>
-                  Supplementary class with <b>{audienceLabel(s)}</b>.
+                  Oră suplimentară cu <b>{audienceLabel(s)}</b>.
                 </>
               )}
             </p>
@@ -162,11 +180,14 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
               loading={busy === "undo"}
               onClick={() =>
                 run("undo", () =>
-                  removeOverride(item.override_id!, item.status === "swap" ? "Swap undone" : "Extra class removed"),
+                  removeOverride(
+                    item.override_id!,
+                    item.status === "swap" ? "Schimbul a fost anulat" : "Ora suplimentară a fost eliminată",
+                  ),
                 )
               }
             >
-              <Undo2 className="size-3.5" /> {item.status === "swap" ? "Undo swap" : "Remove from my schedule"}
+              <Undo2 className="size-3.5" /> {item.status === "swap" ? "Anulează schimbul" : "Elimină din orarul meu"}
             </Button>
           </InfoBox>
         )}
@@ -181,28 +202,27 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                   <Unlock className="mt-0.5 size-4 shrink-0 text-slate-400" />
                 )}
                 <div>
-                  <div className="text-sm font-medium">Lock {KIND[s.kind].label.toLowerCase()}</div>
+                  <div className="text-sm font-medium">Blochează {kindLower}</div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Mandatory attendance with your own group — blocks swaps and pulls for {s.course}{" "}
-                    {KIND[s.kind].label.toLowerCase()}s.
+                    Prezență obligatorie cu grupa ta — nu permite schimburi sau preluări pentru {s.course} ({kindLower}).
                   </div>
                 </div>
               </div>
-              <Switch checked={locked} onChange={toggleLock} label={`Lock ${s.course} ${KIND[s.kind].label}`} />
+              <Switch checked={locked} onChange={toggleLock} label={`Blochează ${s.course} ${kindLower}`} />
             </div>
 
             {!locked && (
               <section>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Same {KIND[s.kind].label.toLowerCase()} in other groups</h3>
+                  <h3 className="text-sm font-semibold">Aceeași activitate la alte grupe</h3>
                   {otherWeekCount > 0 && (
                     <Segmented
-                      label="Week filter"
+                      label="Filtru săptămână"
                       value={scope}
                       onChange={setScope}
                       options={[
-                        { value: "same", label: `${WEEK_LABEL[s.week]} wk` },
-                        { value: "all", label: "Both weeks" },
+                        { value: "same", label: `Săpt. ${WEEK_LABEL[s.week]}` },
+                        { value: "all", label: "Ambele" },
                       ]}
                       className="text-xs"
                     />
@@ -216,7 +236,7 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                       onChange={(e) => setBothWeeks(e.target.checked)}
                       className="size-4 rounded accent-indigo-600"
                     />
-                    Apply to both odd and even weeks when possible
+                    Aplică în ambele săptămâni (pară și impară), când e posibil
                   </label>
                 )}
                 {alts === null ? (
@@ -226,8 +246,8 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                 ) : visible.length === 0 ? (
                   <p className="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-500 dark:bg-white/[0.03] dark:text-slate-400">
                     {alts.length
-                      ? "No alternatives this week type — try “Both weeks”."
-                      : "No other group has this class."}
+                      ? "Nicio alternativă în această săptămână — încearcă „Ambele”."
+                      : "Nicio altă grupă nu are această activitate."}
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -237,7 +257,7 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                         o={a}
                         actions={
                           a.added_override_id ? (
-                            <Badge tone="violet">Already added</Badge>
+                            <Badge tone="violet">Deja adăugată</Badge>
                           ) : (
                             <>
                               <Button
@@ -248,12 +268,12 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                                   run(`x${a.id}`, () =>
                                     addOverride(
                                       { action: "extra", target_id: a.id, both_weeks: bothWeeks && a.every_week },
-                                      `Added ${a.course} with ${audienceLabel(a)}`,
+                                      `Ai adăugat ${a.course} cu ${audienceLabel(a)}`,
                                     ),
                                   )
                                 }
                               >
-                                <Plus className="size-3.5" /> Add as extra
+                                <Plus className="size-3.5" /> Adaugă suplimentar
                               </Button>
                               <Button
                                 size="sm"
@@ -268,12 +288,12 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
                                         target_id: a.id,
                                         both_weeks: bothWeeks && a.every_week,
                                       },
-                                      `Swapped to ${audienceLabel(a)} · ${DAYS[a.day].slice(0, 3)} ${shortTime(a.start)}`,
+                                      `Mutat la ${audienceLabel(a)} · ${DAYS_SHORT[a.day]} ${shortTime(a.start)}`,
                                     ),
                                   )
                                 }
                               >
-                                <ArrowRightLeft className="size-3.5" /> Swap to this
+                                <ArrowRightLeft className="size-3.5" /> Mută aici
                               </Button>
                             </>
                           )
@@ -286,7 +306,7 @@ export function ClassSheet({ item, onClose }: { item: TimetableItem | null; onCl
             )}
             {locked && (
               <InfoBox tone="amber">
-                This class is locked to your group, so alternatives from other groups are hidden.
+                Această activitate este blocată la grupa ta, așa că alternativele de la alte grupe sunt ascunse.
               </InfoBox>
             )}
           </>
@@ -301,6 +321,8 @@ export interface SlotRef {
   start: string;
   end: string;
   week: Week;
+  /** Calendar date of the slot, when known */
+  date?: ISODate;
 }
 
 /** Classes other groups have in a free slot of the student's schedule. */
@@ -326,14 +348,9 @@ export function SlotSheet({ slot, onClose }: { slot: SlotRef | null; onClose: ()
   if (!slot) return <Sheet open={false} onClose={onClose} title="">{null}</Sheet>;
 
   return (
-    <Sheet
-      open
-      onClose={onClose}
-      title="Free slot"
-      subtitle={`${DAYS[slot.day]} · ${shortTime(slot.start)}–${shortTime(slot.end)} · ${WEEK_LABEL[slot.week]} week (${WEEK_RO[slot.week]})`}
-    >
+    <Sheet open onClose={onClose} title="Interval liber" subtitle={whenLabel(slot.day, slot.start, slot.end, slot.week, slot.date)}>
       <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">
-        Classes other groups have at this time. Add one to attend a supplementary or make-up session.
+        Orele pe care alte grupe le au în acest interval. Adaugă una pentru o oră suplimentară sau de recuperare.
       </p>
       {results === null ? (
         <div className="flex justify-center py-8">
@@ -342,7 +359,7 @@ export function SlotSheet({ slot, onClose }: { slot: SlotRef | null; onClose: ()
       ) : results.length === 0 ? (
         <div className="flex flex-col items-center py-8 text-center text-sm text-slate-500 dark:text-slate-400">
           <SearchX className="mb-2 size-6" />
-          Nothing scheduled for other groups in this slot.
+          Nicio altă grupă nu are ore în acest interval.
         </div>
       ) : (
         <div className="space-y-2">
@@ -352,9 +369,9 @@ export function SlotSheet({ slot, onClose }: { slot: SlotRef | null; onClose: ()
               o={r}
               actions={
                 r.added_override_id ? (
-                  <Badge tone="violet">Already added</Badge>
+                  <Badge tone="violet">Deja adăugată</Badge>
                 ) : r.locked ? (
-                  <span className="text-xs text-amber-600 dark:text-amber-400">Locked — attend with your group</span>
+                  <span className="text-xs text-amber-600 dark:text-amber-400">Blocată — participi cu grupa ta</span>
                 ) : (
                   <Button
                     size="sm"
@@ -364,13 +381,13 @@ export function SlotSheet({ slot, onClose }: { slot: SlotRef | null; onClose: ()
                       setBusy(r.id);
                       const ok = await addOverride(
                         { action: "extra", target_id: r.id },
-                        `Added ${r.course} with ${audienceLabel(r)}`,
+                        `Ai adăugat ${r.course} cu ${audienceLabel(r)}`,
                       );
                       setBusy(null);
                       if (ok) onClose();
                     }}
                   >
-                    <Plus className="size-3.5" /> Add to my week
+                    <Plus className="size-3.5" /> Adaugă în orarul meu
                   </Button>
                 )
               }

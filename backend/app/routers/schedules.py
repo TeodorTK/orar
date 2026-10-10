@@ -33,13 +33,13 @@ async def upload_schedule(
 ):
     filename = Path(file.filename or "schedule.xlsx").name
     if not filename.lower().endswith((".xlsx", ".xlsm")):
-        raise error(400, "bad_type", "Please upload an Excel .xlsx file.")
+        raise error(400, "bad_type", "Încarcă un fișier Excel .xlsx.")
     limit = config.MAX_UPLOAD_MB * 1024 * 1024
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise error(413, "too_large", f"File is larger than {config.MAX_UPLOAD_MB} MB.")
+        raise error(413, "too_large", f"Fișierul depășește {config.MAX_UPLOAD_MB} MB.")
     if not data.startswith(XLSX_MAGIC):
-        raise error(400, "bad_type", "This doesn't look like an .xlsx file.")
+        raise error(400, "bad_type", "Fișierul nu pare a fi un .xlsx valid.")
 
     try:
         parsed = parse_workbook(data)
@@ -59,7 +59,7 @@ async def upload_schedule(
 def activate_schedule(schedule_id: int, db: Session = Depends(get_db)):
     schedule = db.get(Schedule, schedule_id)
     if schedule is None:
-        raise error(404, "not_found", "Schedule not found.")
+        raise error(404, "not_found", "Orarul nu a fost găsit.")
     db.execute(update(Schedule).values(is_active=False))
     schedule.is_active = True
     db.commit()
@@ -71,7 +71,7 @@ def activate_schedule(schedule_id: int, db: Session = Depends(get_db)):
 def delete_schedule(schedule_id: int, db: Session = Depends(get_db)):
     schedule = db.get(Schedule, schedule_id)
     if schedule is None:
-        raise error(404, "not_found", "Schedule not found.")
+        raise error(404, "not_found", "Orarul nu a fost găsit.")
     was_active = schedule.is_active
     stored = schedule.stored_path
     db.delete(schedule)

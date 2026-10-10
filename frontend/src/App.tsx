@@ -10,9 +10,9 @@ import { SettingsView } from "./views/SettingsView";
 type Route = "schedule" | "explore" | "settings";
 
 const NAV: { route: Route; label: string; icon: typeof CalendarDays }[] = [
-  { route: "schedule", label: "My week", icon: CalendarDays },
-  { route: "explore", label: "Explore", icon: Compass },
-  { route: "settings", label: "Settings", icon: SettingsIcon },
+  { route: "schedule", label: "Orarul meu", icon: CalendarDays },
+  { route: "explore", label: "Explorează", icon: Compass },
+  { route: "settings", label: "Setări", icon: SettingsIcon },
 ];
 
 function routeFromHash(): Route {
@@ -43,7 +43,7 @@ export default function App() {
             <img src="/favicon.svg" alt="" className="size-7" />
             Orar <span className="text-slate-400 dark:text-slate-500">IESC</span>
           </a>
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Main">
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Navigare principală">
             {NAV.map(({ route: r, label, icon: Icon }) => (
               <button
                 key={r}
@@ -65,7 +65,7 @@ export default function App() {
             <button
               onClick={() => go("settings")}
               className="ml-auto flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 ring-slate-200 transition hover:bg-white dark:ring-white/10 dark:hover:bg-white/5"
-              title="Switch profile in Settings"
+              title="Schimbă profilul din Setări"
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-semibold text-white">
                 {profile.name.slice(0, 1).toUpperCase()}
@@ -83,7 +83,7 @@ export default function App() {
           </div>
         ) : error ? (
           <div className="mx-auto max-w-md rounded-2xl bg-rose-50 p-6 text-center text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">
-            <p className="font-medium">Couldn't load the app</p>
+            <p className="font-medium">Aplicația nu a putut fi încărcată</p>
             <p className="mt-1 text-sm">{error}</p>
           </div>
         ) : route === "explore" ? (
@@ -96,7 +96,7 @@ export default function App() {
       </main>
 
       <nav
-        aria-label="Main"
+        aria-label="Navigare principală"
         className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/70 bg-white/90 backdrop-blur-lg md:hidden dark:border-white/10 dark:bg-[#0f1420]/90"
       >
         <div className="mx-auto flex max-w-md">

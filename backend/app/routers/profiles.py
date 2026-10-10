@@ -1,10 +1,11 @@
+from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import calendar, config
 from ..database import get_db
 from ..deps import error, get_active, get_profile
 from ..models import Override, Profile
@@ -42,7 +43,7 @@ def list_profiles(db: Session = Depends(get_db)):
 @router.post("", status_code=201)
 def create_profile(body: ProfileCreate, db: Session = Depends(get_db)):
     if db.scalar(select(func.count(Profile.id))) >= config.MAX_PROFILES:
-        raise error(400, "limit", "Maximum number of profiles reached.")
+        raise error(400, "limit", "S-a atins numărul maxim de profiluri.")
     profile = Profile(**body.model_dump())
     db.add(profile)
     db.commit()
@@ -93,12 +94,19 @@ def delete_profile(profile: Profile = Depends(get_profile), db: Session = Depend
 
 @router.get("/{profile_id}/timetable")
 def get_timetable(
-    week: Literal["odd", "even"] = "odd",
+    on: date | None = Query(default=None, alias="date"),
+    week: Literal["odd", "even"] | None = None,
     profile: Profile = Depends(get_profile),
     active=Depends(get_active),
 ):
+    """Timetable for the calendar week containing `date` (default: today in Romania).
+
+    Passing `week` instead forces a parity regardless of dates.
+    """
     schedule, idx = active
-    return {"schedule_id": schedule.id, **timetable(idx, profile, week)}
+    info = calendar.week_info(on or calendar.today())
+    parity = week or info["parity"]
+    return {"schedule_id": schedule.id, "calendar": info, **timetable(idx, profile, parity)}
 
 
 @router.get("/{profile_id}/alternatives/{session_id}")
@@ -139,7 +147,7 @@ def add_override(
 def remove_override(override_id: int, profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
     override = db.get(Override, override_id)
     if override is None or override.profile_id != profile.id:
-        raise error(404, "not_found", "Change not found.")
+        raise error(404, "not_found", "Modificarea nu a fost găsită.")
     db.delete(override)
     db.commit()
 

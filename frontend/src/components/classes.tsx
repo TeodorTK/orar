@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRightLeft, CalendarRange, Lock, MapPin, Plus, User, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AnnotatedOffering, Offering, TimetableItem } from "../api";
-import { audienceLabel, cx, DAYS, formatProfessor, KIND, timeRange, WEEK_LABEL, WEEK_RO } from "../lib/format";
+import { audienceLabel, cx, DAYS, DAYS_SHORT, formatProfessor, KIND, timeRange, WEEK_LABEL, WEEK_RO } from "../lib/format";
 import { Badge, KindPill } from "./ui";
 
 export function StatusBadges({ item }: { item: TimetableItem }) {
@@ -9,23 +9,23 @@ export function StatusBadges({ item }: { item: TimetableItem }) {
     <>
       {item.status === "swap" && (
         <Badge tone="violet">
-          <ArrowRightLeft className="size-3" /> Swapped in
+          <ArrowRightLeft className="size-3" /> Mutată aici
         </Badge>
       )}
       {item.status === "extra" && (
         <Badge tone="indigo">
-          <Plus className="size-3" /> Extra
+          <Plus className="size-3" /> Suplimentară
         </Badge>
       )}
-      {item.status === "moved" && <Badge>Moved</Badge>}
+      {item.status === "moved" && <Badge>Mutată</Badge>}
       {item.conflict && (
         <Badge tone="rose">
-          <AlertTriangle className="size-3" /> Overlap
+          <AlertTriangle className="size-3" /> Suprapunere
         </Badge>
       )}
       {item.locked && (
         <Badge tone="amber">
-          <Lock className="size-3" /> Locked
+          <Lock className="size-3" /> Blocată
         </Badge>
       )}
     </>
@@ -66,10 +66,10 @@ export function ClassCard({
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500 dark:text-slate-400">
             <span className="font-medium text-slate-600 dark:text-slate-300">{KIND[s.kind].label}</span>
             {s.room && <span>· {s.room}</span>}
-            {!s.every_week && <span title="Only this week type">· {WEEK_LABEL[s.week]} wk</span>}
+            {!s.every_week && <span title="Doar în acest tip de săptămână">· doar săpt. {WEEK_LABEL[s.week]}</span>}
           </div>
         </div>
-        {item.locked && <Lock className="size-3.5 shrink-0 text-amber-500" aria-label="Locked" />}
+        {item.locked && <Lock className="size-3.5 shrink-0 text-amber-500" aria-label="Blocată" />}
       </div>
       {!compact && s.professor && (
         <div className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">{formatProfessor(s.professor)}</div>
@@ -77,8 +77,8 @@ export function ClassCard({
       {(crossGroup || moved) && (
         <div className="mt-1.5 truncate text-[11px] font-medium text-violet-600 dark:text-violet-300">
           {moved && item.moved_to
-            ? `→ ${audienceLabel(item.moved_to)}, ${DAYS[item.moved_to.day].slice(0, 3)} ${timeRange(item.moved_to)}`
-            : `with ${audienceLabel(s)}`}
+            ? `→ ${audienceLabel(item.moved_to)}, ${DAYS_SHORT[item.moved_to.day]} ${timeRange(item.moved_to)}`
+            : `cu ${audienceLabel(s)}`}
         </div>
       )}
       {(item.conflict || crossGroup) && (
@@ -97,7 +97,7 @@ export function OfferingMeta({ o, showDay = true }: { o: Offering; showDay?: boo
         <CalendarRange className="size-3.5 shrink-0" />
         <span>
           {showDay && `${DAYS[o.day]}, `}
-          {timeRange(o)} · {o.every_week ? "every week" : `${WEEK_LABEL[o.week].toLowerCase()} weeks only (${WEEK_RO[o.week]})`}
+          {timeRange(o)} · {o.every_week ? "în fiecare săptămână" : `doar în săptămânile ${o.week === "odd" ? "impare" : "pare"} (${WEEK_RO[o.week]})`}
         </span>
       </div>
       <div className="flex items-center gap-1.5">
@@ -150,10 +150,10 @@ export function OfferingRow({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold">{o.course}</span>
             <KindPill kind={o.kind} />
-            {o.added_override_id && <Badge tone="violet">In your schedule</Badge>}
+            {o.added_override_id && <Badge tone="violet">În orarul tău</Badge>}
             {o.locked && (
               <Badge tone="amber">
-                <Lock className="size-3" /> Locked
+                <Lock className="size-3" /> Blocată
               </Badge>
             )}
           </div>
@@ -161,7 +161,7 @@ export function OfferingRow({
           {conflicts.length > 0 && (
             <div className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
               <AlertTriangle className="size-3.5 shrink-0" />
-              Overlaps {conflicts.map((c) => `${c.course} (${KIND[c.kind].label})`).join(", ")}
+              Se suprapune cu {conflicts.map((c) => `${c.course} (${KIND[c.kind].label})`).join(", ")}
             </div>
           )}
         </div>

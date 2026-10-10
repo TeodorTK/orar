@@ -59,7 +59,7 @@ if (config.STATIC_DIR / "index.html").exists():
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):
         if path.startswith("api/"):
-            return JSONResponse(status_code=404, content={"detail": {"code": "not_found", "message": "Not found"}})
+            return JSONResponse(status_code=404, content={"detail": {"code": "not_found", "message": "Resursa nu a fost găsită"}})
         candidate = (config.STATIC_DIR / path).resolve()
         if path and candidate.is_file() and config.STATIC_DIR.resolve() in candidate.parents:
             return FileResponse(candidate)

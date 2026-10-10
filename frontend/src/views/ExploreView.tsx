@@ -4,7 +4,7 @@ import { api, type SearchResult, type Week } from "../api";
 import { OfferingRow } from "../components/classes";
 import { useOverrideAction } from "../components/sheets";
 import { Badge, Button, EmptyState, inputClass, Segmented, Spinner } from "../components/ui";
-import { audienceLabel, DAYS, DAYS_SHORT, KIND } from "../lib/format";
+import { audienceLabel, DAYS, DAYS_SHORT, KIND, plural } from "../lib/format";
 import { useApp } from "../store";
 
 export function ExploreView() {
@@ -49,16 +49,16 @@ export function ExploreView() {
   }, [meta?.schedule, profile?.id, debounced, week, day, kind, group, includeMine, version]);
 
   if (!meta?.schedule) {
-    return <EmptyState icon={SearchX} title="No timetable uploaded yet" />;
+    return <EmptyState icon={SearchX} title="Niciun orar încărcat" />;
   }
 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Explore classes</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Explorează orele</h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Find sessions in other groups to attend as extras or make-ups. To swap one of your own classes, tap it in{" "}
-          <i>My week</i>.
+          Găsește ore la alte grupe pentru ore suplimentare sau recuperări. Ca să muți una dintre orele tale, apas-o în{" "}
+          <i>Orarul meu</i>.
         </p>
       </div>
 
@@ -68,41 +68,41 @@ export function ExploreView() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Course, professor, room or group…"
+            placeholder="Materie, profesor, sală sau grupă…"
             className={`${inputClass} pl-9`}
             type="search"
-            aria-label="Search classes"
+            aria-label="Caută ore"
           />
         </div>
         <div className="flex flex-wrap gap-2">
           <Segmented
-            label="Week"
+            label="Săptămână"
             value={week}
             onChange={setWeek}
             options={[
-              { value: "", label: "Any week" },
-              { value: "odd", label: "Odd" },
-              { value: "even", label: "Even" },
+              { value: "", label: "Oricare" },
+              { value: "odd", label: "Impară" },
+              { value: "even", label: "Pară" },
             ]}
           />
-          <select value={day} onChange={(e) => setDay(e.target.value)} className={`${inputClass} w-auto`} aria-label="Day">
-            <option value="">Any day</option>
+          <select value={day} onChange={(e) => setDay(e.target.value)} className={`${inputClass} w-auto`} aria-label="Zi">
+            <option value="">Orice zi</option>
             {meta.days.map((d) => (
               <option key={d} value={d}>
                 {DAYS[d]}
               </option>
             ))}
           </select>
-          <select value={kind} onChange={(e) => setKind(e.target.value)} className={`${inputClass} w-auto`} aria-label="Type">
-            <option value="">Any type</option>
+          <select value={kind} onChange={(e) => setKind(e.target.value)} className={`${inputClass} w-auto`} aria-label="Tip">
+            <option value="">Orice tip</option>
             {(["C", "S", "L", "P"] as const).map((k) => (
               <option key={k} value={k}>
                 {KIND[k].label}
               </option>
             ))}
           </select>
-          <select value={group} onChange={(e) => setGroup(e.target.value)} className={`${inputClass} w-auto`} aria-label="Group">
-            <option value="">Any group</option>
+          <select value={group} onChange={(e) => setGroup(e.target.value)} className={`${inputClass} w-auto`} aria-label="Grupă">
+            <option value="">Orice grupă</option>
             {meta.groups.map((g) => (
               <option key={g.code} value={g.code}>
                 {g.code}
@@ -117,7 +117,7 @@ export function ExploreView() {
                 onChange={(e) => setIncludeMine(e.target.checked)}
                 className="size-4 rounded accent-indigo-600"
               />
-              Show my classes
+              Arată și orele mele
             </label>
           )}
         </div>
@@ -125,15 +125,15 @@ export function ExploreView() {
 
       <div className="flex items-center justify-between px-1 text-xs text-slate-500 dark:text-slate-400">
         <span>
-          {data ? `${data.total} result${data.total === 1 ? "" : "s"}` : " "}
-          {data?.truncated && " (showing first 300)"}
+          {data ? plural(data.total, "rezultat", "rezultate") : " "}
+          {data?.truncated && " (se afișează primele 300)"}
         </span>
         {loading && <Spinner className="size-4" />}
       </div>
 
       {data && data.results.length === 0 ? (
-        <EmptyState icon={SearchX} title="No matching classes">
-          Try a different search or loosen the filters.
+        <EmptyState icon={SearchX} title="Nicio oră găsită">
+          Încearcă altă căutare sau renunță la unele filtre.
         </EmptyState>
       ) : (
         <div className="grid gap-2 md:grid-cols-2">
@@ -143,9 +143,9 @@ export function ExploreView() {
               o={r}
               actions={
                 !profile ? null : r.native ? (
-                  <Badge tone="indigo">Your class</Badge>
+                  <Badge tone="indigo">Ora ta</Badge>
                 ) : r.added_override_id ? null : r.locked ? (
-                  <span className="text-xs text-amber-600 dark:text-amber-400">Locked to your group</span>
+                  <span className="text-xs text-amber-600 dark:text-amber-400">Blocată la grupa ta</span>
                 ) : (
                   <Button
                     size="sm"
@@ -155,12 +155,12 @@ export function ExploreView() {
                       setBusy(r.id);
                       await addOverride(
                         { action: "extra", target_id: r.id },
-                        `Added ${r.course} (${DAYS_SHORT[r.day]}) with ${audienceLabel(r)}`,
+                        `Ai adăugat ${r.course} (${DAYS_SHORT[r.day]}) cu ${audienceLabel(r)}`,
                       );
                       setBusy(null);
                     }}
                   >
-                    <Plus className="size-3.5" /> Add to my week
+                    <Plus className="size-3.5" /> Adaugă în orarul meu
                   </Button>
                 )
               }
