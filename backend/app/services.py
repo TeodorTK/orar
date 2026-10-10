@@ -1,0 +1,512 @@
+"""Schedule logic: indexing, effective timetables, cross-scheduling and conflicts.
+
+Stored schedules are immutable, so each one is loaded once into an in-memory
+``ScheduleIndex`` and all queries are answered from there.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Iterable
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from .models import ClassSession, Override, Profile, Schedule
+from .parser import ParsedSchedule, norm
+
+WEEKS = ("odd", "even")
+
+
+def other_week(week: str) -> str:
+    return "even" if week == "odd" else "odd"
+
+
+def lock_key(course: str, kind: str) -> str:
+    return f"{course}|{kind}"
+
+
+@dataclass(frozen=True)
+class S:
+    """Immutable, detached copy of a ClassSession row."""
+
+    id: int
+    day: int
+    slot: int
+    start: str
+    end: str
+    week: str
+    year: str
+    specialization: str
+    group_code: str
+    subgroup: str
+    course: str
+    kind: str
+    room: str
+    professor: str
+    key: str
+
+    @property
+    def phys(self) -> tuple:
+        """Identity of the *physical* class: the same lecture shared by several
+        groups/subgroups is stored once per audience row but is one class."""
+        return (self.week, self.day, self.start, self.course, self.kind, self.room, self.professor)
+
+    def overlaps(self, other: "S") -> bool:
+        return self.week == other.week and self.day == other.day and self.start < other.end and other.start < self.end
+
+
+@dataclass
+class ScheduleIndex:
+    schedule_id: int
+    sessions: list[S]
+    slots: list[tuple[str, str]]
+    by_id: dict[int, S] = field(default_factory=dict)
+    by_key_week: dict[tuple[str, str], S] = field(default_factory=dict)
+    by_phys: dict[tuple, list[S]] = field(default_factory=lambda: defaultdict(list))
+
+    def __post_init__(self) -> None:
+        for s in self.sessions:
+            self.by_id[s.id] = s
+            self.by_key_week.setdefault((s.key, s.week), s)
+            self.by_phys[s.phys].append(s)
+
+    # ---- profile helpers -------------------------------------------------
+
+    def natives(self, profile: Profile, week: str | None = None) -> list[S]:
+        if not profile.group_code:
+            return []
+        out = []
+        for s in self.sessions:
+            if s.group_code != profile.group_code:
+                continue
+            if profile.subgroup and s.subgroup not in (profile.subgroup, ""):
+                continue
+            if week and s.week != week:
+                continue
+            out.append(s)
+        return _dedupe_phys(out)
+
+    def offering(self, s: S) -> dict:
+        """Serialize a session as a physical class with its whole audience."""
+        members = self.by_phys[s.phys]
+        audience: dict[str, list[str]] = {}
+        for m in members:
+            subs = audience.setdefault(m.group_code, [])
+            if m.subgroup and m.subgroup not in subs:
+                subs.append(m.subgroup)
+        # Weekly only if the same audience has it in the other parity too — the same
+        # room/slot can alternate between subgroups (A in odd weeks, B in even weeks).
+        every_week = (s.key, other_week(s.week)) in self.by_key_week
+        return {
+            "id": s.id,
+            "key": s.key,
+            "week": s.week,
+            "day": s.day,
+            "slot": s.slot,
+            "start": s.start,
+            "end": s.end,
+            "course": s.course,
+            "kind": s.kind,
+            "room": s.room,
+            "professor": s.professor,
+            "group_code": s.group_code,
+            "subgroup": s.subgroup,
+            "audience": [{"group": g, "subgroups": sorted(subs)} for g, subs in sorted(audience.items())],
+            "every_week": every_week,
+        }
+
+
+def _dedupe_phys(sessions: Iterable[S]) -> list[S]:
+    seen, out = set(), []
+    for s in sorted(sessions, key=lambda x: (x.day, x.start, x.subgroup)):
+        if s.phys not in seen:
+            seen.add(s.phys)
+            out.append(s)
+    return out
+
+
+# ---- index cache -----------------------------------------------------------
+
+_cache: dict[int, ScheduleIndex] = {}
+_cache_lock = threading.Lock()
+
+
+def get_index(db: Session, schedule: Schedule) -> ScheduleIndex:
+    with _cache_lock:
+        idx = _cache.get(schedule.id)
+    if idx is not None:
+        return idx
+    rows = db.execute(select(ClassSession).where(ClassSession.schedule_id == schedule.id)).scalars().all()
+    sessions = [
+        S(
+            id=r.id, day=r.day, slot=r.slot, start=r.start, end=r.end, week=r.week, year=r.year,
+            specialization=r.specialization, group_code=r.group_code, subgroup=r.subgroup,
+            course=r.course, kind=r.kind, room=r.room, professor=r.professor, key=r.key,
+        )  # fmt: skip
+        for r in rows
+    ]
+    slots = [tuple(x) for x in (schedule.stats or {}).get("slots", [])] or sorted({(s.start, s.end) for s in sessions})
+    idx = ScheduleIndex(schedule_id=schedule.id, sessions=sessions, slots=slots)
+    with _cache_lock:
+        _cache[schedule.id] = idx
+    return idx
+
+
+def drop_index(schedule_id: int) -> None:
+    with _cache_lock:
+        _cache.pop(schedule_id, None)
+
+
+def active_schedule(db: Session) -> Schedule | None:
+    return db.execute(
+        select(Schedule).where(Schedule.is_active.is_(True)).order_by(Schedule.id.desc())
+    ).scalars().first()
+
+
+# ---- storing uploads ---------------------------------------------------------
+
+
+def store_schedule(db: Session, parsed: ParsedSchedule, name: str, filename: str, stored_path: str | None) -> Schedule:
+    groups = sorted({s.group_code for s in parsed.sessions})
+    courses = sorted({s.course for s in parsed.sessions})
+    schedule = Schedule(
+        name=name,
+        filename=filename,
+        stored_path=stored_path,
+        is_active=True,
+        stats={
+            "sessions": len(parsed.sessions),
+            "groups": len(groups),
+            "courses": len(courses),
+            "slots": [list(s) for s in parsed.slots],
+            "sheets": parsed.sheets,
+            "warnings": parsed.warnings[:50],
+        },
+    )
+    db.execute(update(Schedule).values(is_active=False))
+    db.add(schedule)
+    db.flush()
+    db.bulk_insert_mappings(
+        ClassSession,
+        [
+            {
+                "schedule_id": schedule.id, "day": s.day, "slot": s.slot, "start": s.start, "end": s.end,
+                "week": s.week, "year": s.year, "specialization": s.specialization, "group_code": s.group_code,
+                "subgroup": s.subgroup, "course": s.course, "kind": s.kind, "room": s.room,
+                "professor": s.professor, "raw": s.raw, "key": s.key,
+            }  # fmt: skip
+            for s in parsed.sessions
+        ],
+    )
+    db.commit()
+    return schedule
+
+
+# ---- meta ------------------------------------------------------------------
+
+
+def build_meta(idx: ScheduleIndex) -> dict:
+    groups: dict[str, dict] = {}
+    courses: dict[str, dict] = {}
+    for s in idx.sessions:
+        g = groups.setdefault(
+            s.group_code, {"code": s.group_code, "year": s.year, "specialization": s.specialization, "subgroups": set()}
+        )
+        if s.subgroup:
+            g["subgroups"].add(s.subgroup)
+        c = courses.setdefault(s.course, {"course": s.course, "kinds": set(), "groups": set()})
+        c["kinds"].add(s.kind)
+        c["groups"].add(s.group_code)
+    kind_order = "CSLPO"
+    return {
+        "slots": [{"index": i, "start": a, "end": b} for i, (a, b) in enumerate(idx.slots)],
+        "days": sorted({s.day for s in idx.sessions} | {0, 1, 2, 3, 4}),
+        "groups": [{**g, "subgroups": sorted(g["subgroups"])} for g in sorted(groups.values(), key=lambda g: g["code"])],
+        "courses": [
+            {
+                "course": c["course"],
+                "kinds": sorted(c["kinds"], key=kind_order.index),
+                "groups": sorted(c["groups"]),
+            }
+            for c in sorted(courses.values(), key=lambda c: norm(c["course"]))
+        ],
+    }
+
+
+# ---- effective timetable -------------------------------------------------
+
+
+class OverrideError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status, self.code, self.message = status, code, message
+
+
+@dataclass
+class _Resolved:
+    override: Override
+    source: S | None
+    target: S | None
+
+    @property
+    def stale(self) -> bool:
+        return self.target is None or (self.override.action == "swap" and self.source is None)
+
+
+def _resolve_overrides(idx: ScheduleIndex, profile: Profile) -> list[_Resolved]:
+    native_phys = {s.phys for s in idx.natives(profile)}
+    out = []
+    for o in profile.overrides:
+        target = idx.by_key_week.get((o.target_key, o.target_week))
+        source = idx.by_key_week.get((o.source_key, o.source_week)) if o.source_key and o.source_week else None
+        if source is not None and source.phys not in native_phys:
+            source = None  # the profile changed group; this swap no longer applies
+        out.append(_Resolved(o, source, target))
+    return out
+
+
+def _is_locked(profile: Profile, s: S) -> bool:
+    return lock_key(s.course, s.kind) in set(profile.locked or [])
+
+
+def _active_sessions(idx: ScheduleIndex, profile: Profile, resolved: list[_Resolved], week: str) -> list[S]:
+    """Sessions the student actually attends in the given week (after overrides)."""
+    moved = {r.source.phys for r in resolved if not r.stale and r.override.action == "swap"}
+    active = [s for s in idx.natives(profile, week) if s.phys not in moved]
+    active += [r.target for r in resolved if not r.stale and r.target.week == week]
+    return active
+
+
+def timetable(idx: ScheduleIndex, profile: Profile, week: str) -> dict:
+    resolved = _resolve_overrides(idx, profile)
+    live = [r for r in resolved if not r.stale]
+    moved = {r.source.phys: r for r in live if r.override.action == "swap"}
+
+    items = []
+    for s in idx.natives(profile, week):
+        item = {"session": idx.offering(s), "status": "native", "locked": _is_locked(profile, s)}
+        if s.phys in moved:
+            r = moved[s.phys]
+            item.update(status="moved", override_id=r.override.id, moved_to=idx.offering(r.target))
+        items.append(item)
+    for r in live:
+        if r.target.week != week:
+            continue
+        item = {
+            "session": idx.offering(r.target),
+            "status": r.override.action,  # swap | extra
+            "override_id": r.override.id,
+            "locked": _is_locked(profile, r.target),
+        }
+        if r.source is not None:
+            item["replaces"] = idx.offering(r.source)
+        items.append(item)
+
+    active = [(i, idx.by_id[i["session"]["id"]]) for i in items if i["status"] != "moved"]
+    for i, s in active:
+        i["conflict"] = any(o is not s and o.phys != s.phys and s.overlaps(o) for _j, o in active)
+    items.sort(key=lambda i: (i["session"]["day"], i["session"]["start"], i["status"] == "moved"))
+
+    return {
+        "week": week,
+        "items": items,
+        "stale_overrides": [serialize_override(idx, r) for r in resolved if r.stale],
+    }
+
+
+def serialize_override(idx: ScheduleIndex, r: _Resolved) -> dict:
+    o = r.override
+    return {
+        "id": o.id,
+        "action": o.action,
+        "stale": r.stale,
+        "source_week": o.source_week,
+        "target_week": o.target_week,
+        "source": idx.offering(r.source) if r.source else None,
+        "target": idx.offering(r.target) if r.target else None,
+        "source_key": o.source_key,
+        "target_key": o.target_key,
+        "created_at": o.created_at.isoformat() if o.created_at else None,
+    }
+
+
+def list_overrides(idx: ScheduleIndex, profile: Profile) -> list[dict]:
+    return [serialize_override(idx, r) for r in _resolve_overrides(idx, profile)]
+
+
+class _Ctx:
+    """Per-request profile context, computed once and reused for every result."""
+
+    def __init__(self, idx: ScheduleIndex, profile: Profile):
+        self.idx, self.profile = idx, profile
+        self.resolved = _resolve_overrides(idx, profile)
+        self.native_phys = {n.phys for n in idx.natives(profile)}
+        self.active = {w: _active_sessions(idx, profile, self.resolved, w) for w in WEEKS}
+        self.added = {r.target.phys: r.override.id for r in self.resolved if not r.stale}
+
+    def annotate(self, s: S, free_phys: tuple | None = None) -> dict:
+        """Offering + per-profile flags: native / locked / conflicts / already added."""
+        conflicts = [
+            self.idx.offering(a)
+            for a in self.active[s.week]
+            if a.phys != s.phys and a.phys != free_phys and a.overlaps(s)
+        ]
+        return {
+            **self.idx.offering(s),
+            "native": s.phys in self.native_phys,
+            "locked": _is_locked(self.profile, s),
+            "conflicts": conflicts,
+            "added_override_id": self.added.get(s.phys),
+        }
+
+
+def alternatives(idx: ScheduleIndex, profile: Profile, session_id: int) -> dict:
+    src = idx.by_id.get(session_id)
+    if src is None:
+        raise OverrideError(404, "not_found", "Class not found in the active schedule.")
+    ctx = _Ctx(idx, profile)
+    native_phys = ctx.native_phys
+    if src.phys not in native_phys:
+        raise OverrideError(400, "not_native", "This class is not part of your own schedule.")
+    candidates = _dedupe_phys(
+        s for s in idx.sessions if s.course == src.course and s.kind == src.kind and s.phys not in native_phys
+    )
+    candidates.sort(key=lambda s: (s.week != src.week, s.day, s.start, s.group_code, s.subgroup))
+    return {
+        "source": idx.offering(src),
+        "locked": _is_locked(profile, src),
+        "alternatives": [ctx.annotate(c, free_phys=src.phys) for c in candidates],
+    }
+
+
+def search(
+    idx: ScheduleIndex,
+    profile: Profile | None,
+    *,
+    week: str | None = None,
+    day: int | None = None,
+    start: str | None = None,
+    kind: str | None = None,
+    group: str | None = None,
+    q: str | None = None,
+    include_native: bool = False,
+    limit: int = 300,
+) -> dict:
+    nq = norm(q) if q else ""
+    hits = []
+    for s in idx.sessions:
+        if week and s.week != week:
+            continue
+        if day is not None and s.day != day:
+            continue
+        if start and s.start != start:
+            continue
+        if kind and s.kind != kind:
+            continue
+        if group and s.group_code != group:
+            continue
+        if nq and nq not in norm(f"{s.course} {s.professor.replace('_', ' ')} {s.room} {s.group_code}"):
+            continue
+        hits.append(s)
+    hits = _dedupe_phys(hits)
+    hits.sort(key=lambda s: (s.week, s.day, s.start, norm(s.course), s.kind))
+    if profile is None:
+        results = [idx.offering(s) for s in hits]
+    else:
+        ctx = _Ctx(idx, profile)
+        results = [ctx.annotate(s) for s in hits]
+        if not include_native:
+            results = [r for r in results if not r["native"]]
+    return {"total": len(results), "results": results[:limit], "truncated": len(results) > limit}
+
+
+# ---- override mutations ----------------------------------------------------
+
+
+def create_overrides(
+    db: Session,
+    idx: ScheduleIndex,
+    profile: Profile,
+    *,
+    action: str,
+    target_id: int,
+    source_id: int | None,
+    both_weeks: bool,
+    force: bool,
+) -> list[Override]:
+    target = idx.by_id.get(target_id)
+    if target is None:
+        raise OverrideError(404, "not_found", "Selected class not found in the active schedule.")
+    native_phys = {s.phys for s in idx.natives(profile)}
+    if target.phys in native_phys:
+        raise OverrideError(400, "already_native", "You already attend this class.")
+    if _is_locked(profile, target):
+        raise OverrideError(403, "locked", f"{target.course} ({target.kind}) is locked — it can't be cross-scheduled.")
+
+    source = None
+    if action == "swap":
+        source = idx.by_id.get(source_id) if source_id is not None else None
+        if source is None or source.phys not in native_phys:
+            raise OverrideError(400, "not_native", "Pick one of your own classes to swap.")
+        if (source.course, source.kind) != (target.course, target.kind):
+            raise OverrideError(400, "mismatch", "You can only swap to the same course and class type.")
+        if _is_locked(profile, source):
+            raise OverrideError(403, "locked", f"{source.course} ({source.kind}) is locked to your group.")
+
+    pairs: list[tuple[S | None, S]] = [(source, target)]
+    if both_weeks:
+        t2 = idx.by_key_week.get((target.key, other_week(target.week)))
+        s2 = idx.by_key_week.get((source.key, other_week(source.week))) if source else None
+        if t2 is not None and (action == "extra" or (s2 is not None and s2.phys in native_phys)):
+            pairs.append((s2, t2))
+
+    resolved = _resolve_overrides(idx, profile)
+    created = []
+    for src, tgt in pairs:
+        for r in resolved:
+            if r.stale:
+                continue
+            if r.target.phys == tgt.phys:
+                raise OverrideError(409, "duplicate", "This class is already in your schedule.")
+            if src is not None and r.source is not None and r.source.phys == src.phys:
+                raise OverrideError(409, "already_moved", "This class has already been swapped. Undo that first.")
+        if not force:
+            active = _active_sessions(idx, profile, resolved, tgt.week)
+            clash = [a for a in active if a.overlaps(tgt) and (src is None or a.phys != src.phys)]
+            if clash:
+                c = clash[0]
+                raise OverrideError(
+                    409, "conflict",
+                    f"Overlaps with {c.course} ({c.kind}) on the same slot. Add anyway?",
+                )  # fmt: skip
+        o = Override(
+            profile_id=profile.id,
+            action=action,
+            source_key=src.key if src else None,
+            source_week=src.week if src else None,
+            target_key=tgt.key,
+            target_week=tgt.week,
+        )
+        db.add(o)
+        created.append(o)
+        profile.overrides.append(o)
+        resolved.append(_Resolved(o, src, tgt))
+    db.commit()
+    return created
+
+
+def prune_locked_overrides(db: Session, idx: ScheduleIndex | None, profile: Profile) -> int:
+    """Remove overrides that touch a course the profile has just locked."""
+    if idx is None:
+        return 0
+    locked = set(profile.locked or [])
+    removed = 0
+    for r in _resolve_overrides(idx, profile):
+        touched = [s for s in (r.source, r.target) if s is not None]
+        if any(lock_key(s.course, s.kind) in locked for s in touched):
+            db.delete(r.override)
+            removed += 1
+    return removed

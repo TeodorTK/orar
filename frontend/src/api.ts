@@ -1,0 +1,215 @@
+export type Week = "odd" | "even";
+export type Theme = "system" | "light" | "dark";
+export type Kind = "C" | "L" | "P" | "S" | "O";
+
+export interface ScheduleInfo {
+  id: number;
+  name: string;
+  filename: string;
+  uploaded_at: string;
+  is_active: boolean;
+  stats: {
+    sessions: number;
+    groups: number;
+    courses: number;
+    slots: [string, string][];
+    sheets: string[];
+    warnings: string[];
+  };
+}
+
+export interface Meta {
+  schedule: ScheduleInfo | null;
+  upload_protected: boolean;
+  max_upload_mb: number;
+  slots: { index: number; start: string; end: string }[];
+  days: number[];
+  groups: { code: string; year: string; specialization: string; subgroups: string[] }[];
+  courses: { course: string; kinds: Kind[]; groups: string[] }[];
+}
+
+export interface Profile {
+  id: number;
+  name: string;
+  group_code: string | null;
+  subgroup: string | null;
+  theme: Theme;
+  locked: string[];
+  semester_start: string | null;
+  created_at: string;
+  updated_at: string;
+  override_count: number;
+  cleared_overrides?: number;
+}
+
+export interface Offering {
+  id: number;
+  key: string;
+  week: Week;
+  day: number;
+  slot: number;
+  start: string;
+  end: string;
+  course: string;
+  kind: Kind;
+  room: string;
+  professor: string;
+  group_code: string;
+  subgroup: string;
+  audience: { group: string; subgroups: string[] }[];
+  every_week: boolean;
+}
+
+export interface AnnotatedOffering extends Offering {
+  native: boolean;
+  locked: boolean;
+  conflicts: Offering[];
+  added_override_id: number | null;
+}
+
+export type ItemStatus = "native" | "moved" | "swap" | "extra";
+
+export interface TimetableItem {
+  session: Offering;
+  status: ItemStatus;
+  locked: boolean;
+  conflict?: boolean;
+  override_id?: number;
+  moved_to?: Offering;
+  replaces?: Offering;
+}
+
+export interface OverrideInfo {
+  id: number;
+  action: "swap" | "extra";
+  stale: boolean;
+  source_week: Week | null;
+  target_week: Week;
+  source: Offering | null;
+  target: Offering | null;
+  source_key: string | null;
+  target_key: string;
+  created_at: string | null;
+}
+
+export interface Timetable {
+  schedule_id: number;
+  week: Week;
+  items: TimetableItem[];
+  stale_overrides: OverrideInfo[];
+}
+
+export interface SearchResult {
+  total: number;
+  truncated: boolean;
+  results: AnnotatedOffering[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const TOKEN_KEY = "orar.uploadToken";
+
+export function getUploadToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+export function setUploadToken(token: string) {
+  try {
+    localStorage.setItem(TOKEN_KEY, token);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const token = getUploadToken();
+  if (token && path.startsWith("/api/schedules")) headers.set("X-Upload-Token", token);
+
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "network", "Can't reach the server. Check your connection.");
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const d = data?.detail;
+    const message =
+      typeof d === "string"
+        ? d
+        : Array.isArray(d)
+          ? d.map((e: { msg?: string }) => e.msg).join(", ")
+          : (d?.message ?? `Request failed (${res.status})`);
+    throw new ApiError(res.status, d?.code ?? "error", message);
+  }
+  return data as T;
+}
+
+const json = (body: unknown) => JSON.stringify(body);
+
+function qs(params: Record<string, string | number | boolean | null | undefined>) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
+export const api = {
+  meta: () => request<Meta>("/api/meta"),
+
+  schedules: () => request<ScheduleInfo[]>("/api/schedules"),
+  uploadSchedule: (file: File, name?: string) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    if (name) fd.append("name", name);
+    return request<ScheduleInfo>("/api/schedules", { method: "POST", body: fd });
+  },
+  activateSchedule: (id: number) => request<ScheduleInfo>(`/api/schedules/${id}/activate`, { method: "POST" }),
+  deleteSchedule: (id: number) => request<void>(`/api/schedules/${id}`, { method: "DELETE" }),
+
+  profiles: () => request<Profile[]>("/api/profiles"),
+  createProfile: (body: Partial<Profile> & { name: string }) =>
+    request<Profile>("/api/profiles", { method: "POST", body: json(body) }),
+  updateProfile: (id: number, body: Partial<Profile>) =>
+    request<Profile>(`/api/profiles/${id}`, { method: "PATCH", body: json(body) }),
+  deleteProfile: (id: number) => request<void>(`/api/profiles/${id}`, { method: "DELETE" }),
+
+  timetable: (id: number, week: Week) => request<Timetable>(`/api/profiles/${id}/timetable${qs({ week })}`),
+  alternatives: (id: number, sessionId: number) =>
+    request<{ source: Offering; locked: boolean; alternatives: AnnotatedOffering[] }>(
+      `/api/profiles/${id}/alternatives/${sessionId}`,
+    ),
+  overrides: (id: number) => request<OverrideInfo[]>(`/api/profiles/${id}/overrides`),
+  addOverride: (
+    id: number,
+    body: { action: "swap" | "extra"; target_id: number; source_id?: number; both_weeks?: boolean; force?: boolean },
+  ) => request<{ created: number[] }>(`/api/profiles/${id}/overrides`, { method: "POST", body: json(body) }),
+  removeOverride: (id: number, overrideId: number) =>
+    request<void>(`/api/profiles/${id}/overrides/${overrideId}`, { method: "DELETE" }),
+  clearOverrides: (id: number) => request<void>(`/api/profiles/${id}/overrides`, { method: "DELETE" }),
+
+  search: (params: {
+    profile_id?: number;
+    week?: Week;
+    day?: number;
+    start?: string;
+    kind?: string;
+    group?: string;
+    q?: string;
+    include_native?: boolean;
+  }) => request<SearchResult>(`/api/classes${qs(params)}`),
+};

@@ -1,0 +1,150 @@
+from typing import Literal
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import config
+from ..database import get_db
+from ..deps import error, get_active, get_profile
+from ..models import Override, Profile
+from ..schemas import OverrideCreate, ProfileCreate, ProfileOut, ProfileUpdate
+from ..services import (
+    OverrideError,
+    active_schedule,
+    alternatives,
+    create_overrides,
+    get_index,
+    list_overrides,
+    prune_locked_overrides,
+    timetable,
+)
+
+router = APIRouter(prefix="/api/profiles", tags=["profiles"])
+
+
+def _out(profile: Profile, **extra) -> dict:
+    data = ProfileOut.model_validate(profile).model_dump(mode="json")
+    data["override_count"] = len(profile.overrides)
+    return {**data, **extra}
+
+
+def _raise(exc: OverrideError):
+    raise error(exc.status, exc.code, exc.message) from exc
+
+
+@router.get("")
+def list_profiles(db: Session = Depends(get_db)):
+    profiles = db.execute(select(Profile).order_by(Profile.name)).scalars().all()
+    return [_out(p) for p in profiles]
+
+
+@router.post("", status_code=201)
+def create_profile(body: ProfileCreate, db: Session = Depends(get_db)):
+    if db.scalar(select(func.count(Profile.id))) >= config.MAX_PROFILES:
+        raise error(400, "limit", "Maximum number of profiles reached.")
+    profile = Profile(**body.model_dump())
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return _out(profile)
+
+
+@router.get("/{profile_id}")
+def read_profile(profile: Profile = Depends(get_profile)):
+    return _out(profile)
+
+
+@router.patch("/{profile_id}")
+def update_profile(body: ProfileUpdate, profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
+    changes = body.model_dump(exclude_unset=True)
+    if "name" in changes and changes["name"] is None:
+        changes.pop("name")
+    if "theme" in changes and changes["theme"] is None:
+        changes.pop("theme")
+    if "locked" in changes and changes["locked"] is None:
+        changes["locked"] = []
+
+    cleared = 0
+    class_changed = any(k in changes and changes[k] != getattr(profile, k) for k in ("group_code", "subgroup"))
+    if class_changed:
+        # Swaps/extras are relative to the old group — they no longer make sense.
+        cleared = len(profile.overrides)
+        profile.overrides.clear()
+
+    for key, value in changes.items():
+        setattr(profile, key, value)
+
+    if "locked" in changes and not class_changed:
+        schedule = active_schedule(db)
+        idx = get_index(db, schedule) if schedule else None
+        cleared += prune_locked_overrides(db, idx, profile)
+
+    db.commit()
+    db.refresh(profile)
+    return _out(profile, cleared_overrides=cleared)
+
+
+@router.delete("/{profile_id}", status_code=204)
+def delete_profile(profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
+    db.delete(profile)
+    db.commit()
+
+
+@router.get("/{profile_id}/timetable")
+def get_timetable(
+    week: Literal["odd", "even"] = "odd",
+    profile: Profile = Depends(get_profile),
+    active=Depends(get_active),
+):
+    schedule, idx = active
+    return {"schedule_id": schedule.id, **timetable(idx, profile, week)}
+
+
+@router.get("/{profile_id}/alternatives/{session_id}")
+def get_alternatives(session_id: int, profile: Profile = Depends(get_profile), active=Depends(get_active)):
+    _schedule, idx = active
+    try:
+        return alternatives(idx, profile, session_id)
+    except OverrideError as exc:
+        _raise(exc)
+
+
+@router.get("/{profile_id}/overrides")
+def get_overrides(profile: Profile = Depends(get_profile), active=Depends(get_active)):
+    _schedule, idx = active
+    return list_overrides(idx, profile)
+
+
+@router.post("/{profile_id}/overrides", status_code=201)
+def add_override(
+    body: OverrideCreate,
+    profile: Profile = Depends(get_profile),
+    active=Depends(get_active),
+    db: Session = Depends(get_db),
+):
+    _schedule, idx = active
+    try:
+        created = create_overrides(
+            db, idx, profile, action=body.action, target_id=body.target_id, source_id=body.source_id,
+            both_weeks=body.both_weeks, force=body.force,
+        )  # fmt: skip
+    except OverrideError as exc:
+        db.rollback()
+        _raise(exc)
+    return {"created": [o.id for o in created]}
+
+
+@router.delete("/{profile_id}/overrides/{override_id}", status_code=204)
+def remove_override(override_id: int, profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
+    override = db.get(Override, override_id)
+    if override is None or override.profile_id != profile.id:
+        raise error(404, "not_found", "Change not found.")
+    db.delete(override)
+    db.commit()
+
+
+@router.delete("/{profile_id}/overrides", status_code=204)
+def clear_overrides(profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
+    profile.overrides.clear()
+    db.commit()
