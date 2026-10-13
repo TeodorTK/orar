@@ -51,3 +51,52 @@ def test_parse_cell_variants():
     assert parse_cell("Fizica, Seminar, A1") == [("Fizica", "S", "A1", "")]
     assert parse_cell("SD, C, A1, X\nSAR, L, B2, Y") == [("SD", "C", "A1", "X"), ("SAR", "L", "B2", "Y")]
     assert parse_cell("Ceva ciudat") == [("Ceva ciudat", "O", "", "")]
+
+
+def _neat_layout_workbook() -> bytes:
+    """Small workbook in the tidied layout: uppercase days, labelled header row,
+    capitalised Impar/Par, and a merged title cell over the label columns."""
+    import io
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.merge_cells("A1:D1")
+    ws["E1"], ws["L1"], ws["S1"] = "LUNI", "MARTI", "MIERCURI"
+    ws.merge_cells("E1:K1")
+    ws.merge_cells("L1:R1")
+    ws.merge_cells("S1:Y1")
+    ws["AN1"] = "TIP SAPTAMANA"
+    for col, label in zip("ABCD", ["Anul", "Specializare", "Grupa", "Semigrupa"]):
+        ws[f"{col}2"] = label
+    slots = ["8:00-10:00", "10:00-12:00", "12:00-14:00", "14:00-16:00", "16:00-18:00", "18:00-20:00", "20:00-22:00"]
+    for day in range(3):
+        for i, slot in enumerate(slots):
+            ws.cell(row=2, column=5 + day * 7 + i, value=slot)
+    ws["A3"], ws["B3"], ws["C3"], ws["D3"], ws["D5"] = 4, "AIA", "4LF432", "A", "B"
+    for rng in ("A3:A6", "B3:B6", "C3:C6", "D3:D4", "D5:D6"):
+        ws.merge_cells(rng)
+    for r, week in zip(range(3, 7), ["Impar", "Par", "Impar", "Par"]):
+        ws.cell(row=r, column=40, value=week)  # column AN
+    ws["E3"] = "SMP, P, VIII16, Macesanu_G"  # Monday 8:00, whole group, every week
+    ws.merge_cells("E3:E6")
+    ws["M3"] = "SAR, L, VIII11, Coman_S"  # Tuesday 10:00, subgroup A, every week
+    ws.merge_cells("M3:M4")
+    ws["N3"] = "SD, L, VI1A, Pitu_C_L"  # Tuesday 12:00, A, odd (impar) only
+    ws["N6"] = "SD, L, VI1A, Pitu_C_L"  # Tuesday 12:00, B, even (par) only
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def test_neat_layout():
+    p = parse_workbook(_neat_layout_workbook())
+    assert p.warnings == []
+    assert len(p.slots) == 7
+    assert {(s.year, s.specialization, s.group_code) for s in p.sessions} == {("4", "AIA", "4LF432")}
+    smp = _find(p, course="SMP")
+    assert {(s.subgroup, s.week) for s in smp} == {("A", "odd"), ("A", "even"), ("B", "odd"), ("B", "even")}
+    assert {(s.subgroup, s.week) for s in _find(p, course="SAR")} == {("A", "odd"), ("A", "even")}
+    assert {(s.subgroup, s.week) for s in _find(p, course="SD")} == {("A", "odd"), ("B", "even")}
+    assert all(s.day == 1 for s in _find(p, course="SD"))
