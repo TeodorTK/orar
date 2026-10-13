@@ -102,6 +102,9 @@ class Override(Base):
     source_week: Mapped[str | None] = mapped_column(String(4), nullable=True)
     target_key: Mapped[str] = mapped_column(String(300))
     target_week: Mapped[str] = mapped_column(String(4))
+    # "Prezență obligatorie" on the moved/added class: the change is locked in place —
+    # it can't be undone or replaced until unmarked, and nothing may overlap it.
+    mandatory: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     profile: Mapped[Profile] = relationship(back_populates="overrides")

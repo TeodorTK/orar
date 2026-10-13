@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, type Offering, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
+import { api, type MandatoryEntry, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
 import { CreateProfileForm, GroupPicker, UploadCard } from "../components/forms";
 import { Badge, Button, Card, inputClass, Segmented, Spinner, Switch } from "../components/ui";
 import { formatDayMonth, formatWeekRange, mondayOf, parityOf, todayISO, weekdayOf } from "../lib/calendar";
@@ -326,9 +326,9 @@ function LocksSection() {
       title="Prezență obligatorie"
       description="Activitățile obligatorii rămân la grupa ta: nu pot fi mutate, iar nicio oră de la altă grupă nu poate fi adăugată peste ele."
       action={
-        locked.size + profile.mandatory.length > 0 && (
+        locked.size + profile.mandatory.length + profile.mandatory_changes > 0 && (
           <Badge tone="amber">
-            <Lock className="size-3" /> {locked.size + profile.mandatory.length}
+            <Lock className="size-3" /> {locked.size + profile.mandatory.length + profile.mandatory_changes}
           </Badge>
         )
       }
@@ -391,7 +391,7 @@ function LocksSection() {
 /** Specific activities marked "prezență obligatorie". */
 function MandatoryList() {
   const { profile, version, refreshProfiles, bump, toast } = useApp();
-  const [list, setList] = useState<{ key: string; session: Offering | null }[] | null>(null);
+  const [list, setList] = useState<MandatoryEntry[] | null>(null);
 
   useEffect(() => {
     if (!profile) return;
@@ -407,9 +407,9 @@ function MandatoryList() {
 
   if (!profile) return null;
 
-  const remove = async (key: string) => {
+  const remove = async (m: MandatoryEntry) => {
     try {
-      await api.unmarkMandatory(profile.id, { key });
+      await api.unmarkMandatory(profile.id, m.override_id ? { override_id: m.override_id } : { key: m.key });
       await refreshProfiles();
       bump();
       toast("Prezența obligatorie a fost eliminată");
@@ -429,41 +429,52 @@ function MandatoryList() {
         </p>
       ) : (
         <ul className="mt-2 space-y-2">
-          {list.map(({ key, session: s }) => (
-            <li
-              key={key}
-              className={cx(
-                "flex items-center gap-3 rounded-xl p-3 text-sm ring-1",
-                s
-                  ? "bg-amber-50/60 ring-amber-200 dark:bg-amber-500/5 dark:ring-amber-500/30"
-                  : "bg-slate-50 ring-slate-200 dark:bg-white/[0.02] dark:ring-white/10",
-              )}
-            >
-              <Lock className={cx("size-4 shrink-0", s ? "text-amber-500" : "text-slate-400")} />
-              <div className="min-w-0 flex-1">
-                {s ? (
-                  <>
-                    <b>{s.course}</b> {KIND[s.kind].label.toLowerCase()} · {DAYS[s.day]} {timeRange(s)}
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {s.every_week ? "în fiecare săptămână" : `doar în săptămânile ${s.week === "odd" ? "impare" : "pare"}`}
-                      {s.room && ` · sala ${s.room}`}
-                    </div>
-                  </>
-                ) : (
-                  <span className="text-slate-500">
-                    {key.split("|").slice(4).join(" · ")} (nu mai există în orar)
-                  </span>
+          {list.map((m) => {
+            const { key, session: s } = m;
+            return (
+              <li
+                key={m.override_id ?? key}
+                className={cx(
+                  "flex items-center gap-3 rounded-xl p-3 text-sm ring-1",
+                  s
+                    ? "bg-amber-50/60 ring-amber-200 dark:bg-amber-500/5 dark:ring-amber-500/30"
+                    : "bg-slate-50 ring-slate-200 dark:bg-white/[0.02] dark:ring-white/10",
                 )}
-              </div>
-              <button
-                onClick={() => void remove(key)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 dark:hover:bg-white/10"
-                aria-label="Elimină prezența obligatorie"
               >
-                <Trash2 className="size-4" />
-              </button>
-            </li>
-          ))}
+                <Lock className={cx("size-4 shrink-0", s ? "text-amber-500" : "text-slate-400")} />
+                <div className="min-w-0 flex-1">
+                  {s ? (
+                    <>
+                      <b>{s.course}</b> {KIND[s.kind].label.toLowerCase()} · {DAYS[s.day]} {timeRange(s)}
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {s.every_week ? "în fiecare săptămână" : `doar în săptămânile ${s.week === "odd" ? "impare" : "pare"}`}
+                        {s.room && ` · sala ${s.room}`}
+                      </div>
+                      {m.action && (
+                        <div className="mt-0.5 text-xs font-medium text-violet-600 dark:text-violet-300">
+                          {m.action === "swap" && m.replaces
+                            ? `Mutată la ${audienceLabel(s)} (în loc de ${DAYS_SHORT[m.replaces.day]} ${timeRange(m.replaces)})`
+                            : `Suplimentară cu ${audienceLabel(s)}`}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-slate-500">
+                      {key.split("|").slice(4).join(" · ")} (nu mai există în orar)
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={() => void remove(m)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 dark:hover:bg-white/10"
+                  aria-label="Elimină prezența obligatorie"
+                  title={m.action ? "Elimină marcajul (modificarea rămâne)" : "Elimină marcajul"}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -514,9 +525,15 @@ function ChangesSection() {
     bump();
   };
   const clearAll = async () => {
-    if (!window.confirm("Elimini toate schimburile și orele suplimentare?")) return;
-    await api.clearOverrides(profile.id);
-    toast("Toate modificările au fost eliminate");
+    const locked = list?.filter((o) => o.mandatory).length ?? 0;
+    const note = locked ? ` Cele cu prezență obligatorie (${locked}) se păstrează.` : "";
+    if (!window.confirm(`Elimini toate schimburile și orele suplimentare?${note}`)) return;
+    const r = await api.clearOverrides(profile.id);
+    toast(
+      r.kept
+        ? `Au fost eliminate ${plural(r.removed, "modificare", "modificări")}; ${plural(r.kept, "modificare obligatorie a", "modificări obligatorii au")} fost păstrat${r.kept === 1 ? "ă" : "e"}`
+        : "Toate modificările au fost eliminate",
+    );
     bump();
   };
 
@@ -559,18 +576,33 @@ function ChangesSection() {
                 <Plus className="mt-0.5 size-4 shrink-0 text-indigo-500" />
               )}
               <div className="min-w-0 flex-1">
-                <div className="mb-0.5 text-xs font-medium tracking-wide text-slate-400 uppercase">
+                <div className="mb-0.5 flex items-center gap-2 text-xs font-medium tracking-wide text-slate-400 uppercase">
                   {o.stale ? "Depășită" : o.action === "swap" ? "Schimb" : "Suplimentară"}
+                  {o.mandatory && (
+                    <Badge tone="amber">
+                      <Lock className="size-3" /> Obligatoriu
+                    </Badge>
+                  )}
                 </div>
                 <OverrideLine o={o} />
               </div>
-              <button
-                onClick={() => void remove(o.id)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-white/10"
-                aria-label="Elimină modificarea"
-              >
-                <Trash2 className="size-4" />
-              </button>
+              {o.mandatory ? (
+                <span
+                  className="p-1.5 text-amber-500"
+                  title="Fixată: dezactivează prezența obligatorie ca să o poți elimina"
+                  aria-label="Fixată prin prezență obligatorie"
+                >
+                  <Lock className="size-4" />
+                </span>
+              ) : (
+                <button
+                  onClick={() => void remove(o.id)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600 dark:hover:bg-white/10"
+                  aria-label="Elimină modificarea"
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

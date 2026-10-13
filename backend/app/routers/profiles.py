@@ -22,6 +22,7 @@ from ..services import (
     set_mandatory,
     timetable,
     unset_mandatory_key,
+    unset_mandatory_override,
 )
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -30,6 +31,10 @@ router = APIRouter(prefix="/api/profiles", tags=["profiles"])
 def _out(profile: Profile, **extra) -> dict:
     data = ProfileOut.model_validate(profile).model_dump(mode="json")
     data["override_count"] = len(profile.overrides)
+    # changes marked mandatory, counting a both-weeks pair once
+    data["mandatory_changes"] = len(
+        {(o.action, o.source_key, o.target_key) for o in profile.overrides if o.mandatory}
+    )
     return {**data, **extra}
 
 
@@ -152,14 +157,23 @@ def remove_override(override_id: int, profile: Profile = Depends(get_profile), d
     override = db.get(Override, override_id)
     if override is None or override.profile_id != profile.id:
         raise error(404, "not_found", "Modificarea nu a fost găsită.")
+    if override.mandatory:
+        raise error(
+            409, "mandatory",
+            "Ora are prezență obligatorie. Elimină mai întâi marcajul, apoi poți anula modificarea.",
+        )  # fmt: skip
     db.delete(override)
     db.commit()
 
 
-@router.delete("/{profile_id}/overrides", status_code=204)
+@router.delete("/{profile_id}/overrides")
 def clear_overrides(profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
-    profile.overrides.clear()
+    """Remove all changes except those marked mandatory."""
+    keep = [o for o in profile.overrides if o.mandatory]
+    removed = len(profile.overrides) - len(keep)
+    profile.overrides[:] = keep
     db.commit()
+    return {"removed": removed, "kept": len(keep)}
 
 
 # ---- mandatory attendance (prezență obligatorie) ----------------------------------
@@ -194,17 +208,22 @@ def add_mandatory(
 def remove_mandatory(
     session_id: int | None = None,
     key: str | None = Query(default=None, max_length=300),
+    override_id: int | None = None,
     profile: Profile = Depends(get_profile),
     active=Depends(get_active),
     db: Session = Depends(get_db),
 ):
-    """Unmark by `session_id`, or by `key` (also works for activities no longer in the timetable)."""
+    """Unmark by `session_id` (any class in the schedule), by `key` (own class, also when it
+    is no longer in the timetable) or by `override_id` (a moved/added class)."""
     _schedule, idx = active
     if session_id is not None:
         try:
             set_mandatory(db, idx, profile, session_id, on=False)
         except OverrideError as exc:
             _raise(exc)
+    elif override_id is not None:
+        if not unset_mandatory_override(idx, profile, override_id):
+            raise error(404, "not_found", "Modificarea nu este marcată ca prezență obligatorie.")
     elif key is None or not unset_mandatory_key(profile, key):
         raise error(404, "not_found", "Activitatea nu este marcată ca prezență obligatorie.")
     db.commit()

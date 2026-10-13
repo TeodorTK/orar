@@ -55,6 +55,7 @@ def init_db() -> None:
 # so databases created by an older version get them here.
 _LATE_COLUMNS = {
     "profiles": {"mandatory": "JSON DEFAULT '[]'"},
+    "overrides": {"mandatory": "BOOLEAN DEFAULT FALSE"},
 }
 
 

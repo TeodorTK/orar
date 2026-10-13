@@ -53,7 +53,8 @@ export function ClassCard({
   const moved = item.status === "moved";
   const crossGroup = item.status === "swap" || item.status === "extra";
   const mandatory = !!item.mandatory;
-  const canToggle = !!onToggleMandatory && item.status === "native";
+  // Own classes and classes moved in / added from other groups; not the ghost of a moved-away class.
+  const canToggle = !!onToggleMandatory && item.status !== "moved";
   return (
     <div className="group/card relative">
       <button

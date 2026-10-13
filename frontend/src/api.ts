@@ -57,6 +57,8 @@ export interface Profile {
   created_at: string;
   updated_at: string;
   override_count: number;
+  /** Moved/added classes marked mandatory (a both-weeks pair counts once) */
+  mandatory_changes: number;
   cleared_overrides?: number;
 }
 
@@ -95,7 +97,10 @@ export interface TimetableItem {
   session: Offering;
   status: ItemStatus;
   locked: boolean;
+  /** Marked "prezență obligatorie" (own class, or a moved/added class locked in place) */
   mandatory?: boolean;
+  /** On a moved-away class: the swap that replaced it is locked in place */
+  swap_mandatory?: boolean;
   conflict?: boolean;
   override_id?: number;
   moved_to?: Offering;
@@ -106,6 +111,7 @@ export interface OverrideInfo {
   id: number;
   action: "swap" | "extra";
   stale: boolean;
+  mandatory: boolean;
   source_week: Week | null;
   target_week: Week;
   source: Offering | null;
@@ -113,6 +119,17 @@ export interface OverrideInfo {
   source_key: string | null;
   target_key: string;
   created_at: string | null;
+}
+
+/** A class marked "prezență obligatorie": an own class (by key) or a locked-in change. */
+export interface MandatoryEntry {
+  key: string;
+  /** null when the class is no longer in the timetable */
+  session: Offering | null;
+  /** set for moved/added classes — the change that carries the mark */
+  override_id: number | null;
+  action: "swap" | "extra" | null;
+  replaces?: Offering | null;
 }
 
 export interface Timetable {
@@ -218,11 +235,10 @@ export const api = {
     request<{ source: Offering; locked: boolean; alternatives: AnnotatedOffering[] }>(
       `/api/profiles/${id}/alternatives/${sessionId}`,
     ),
-  mandatory: (id: number) =>
-    request<{ key: string; session: Offering | null }[]>(`/api/profiles/${id}/mandatory`),
+  mandatory: (id: number) => request<MandatoryEntry[]>(`/api/profiles/${id}/mandatory`),
   markMandatory: (id: number, sessionId: number) =>
     request<Profile>(`/api/profiles/${id}/mandatory`, { method: "POST", body: json({ session_id: sessionId }) }),
-  unmarkMandatory: (id: number, by: { session_id: number } | { key: string }) =>
+  unmarkMandatory: (id: number, by: { session_id: number } | { key: string } | { override_id: number }) =>
     request<Profile>(`/api/profiles/${id}/mandatory${qs(by)}`, { method: "DELETE" }),
   overrides: (id: number) => request<OverrideInfo[]>(`/api/profiles/${id}/overrides`),
   addOverride: (
@@ -231,7 +247,9 @@ export const api = {
   ) => request<{ created: number[] }>(`/api/profiles/${id}/overrides`, { method: "POST", body: json(body) }),
   removeOverride: (id: number, overrideId: number) =>
     request<void>(`/api/profiles/${id}/overrides/${overrideId}`, { method: "DELETE" }),
-  clearOverrides: (id: number) => request<void>(`/api/profiles/${id}/overrides`, { method: "DELETE" }),
+  /** Removes every change except those marked mandatory. */
+  clearOverrides: (id: number) =>
+    request<{ removed: number; kept: number }>(`/api/profiles/${id}/overrides`, { method: "DELETE" }),
 
   search: (params: {
     profile_id?: number;

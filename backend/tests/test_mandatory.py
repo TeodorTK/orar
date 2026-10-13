@@ -47,7 +47,7 @@ def test_only_own_classes_can_be_marked(client):
     p = _profile(client)
     other = client.get(f"/api/classes?profile_id={p['id']}&group=4LF431&week=odd").json()["results"][0]
     r = client.post(f"/api/profiles/{p['id']}/mandatory", json={"session_id": other["id"]})
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "not_native"
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "not_in_schedule"
 
 
 def test_mandatory_cannot_be_swapped(client):
@@ -125,7 +125,7 @@ def test_group_change_and_stale_keys(client):
         row.mandatory = ["1|12:00|4LF432|A|Disparut|L"]
         db.commit()
     listed = client.get(f"/api/profiles/{p2['id']}/mandatory").json()
-    assert listed == [{"key": "1|12:00|4LF432|A|Disparut|L", "session": None}]
+    assert [(m["key"], m["session"]) for m in listed] == [("1|12:00|4LF432|A|Disparut|L", None)]
     r = client.delete(f"/api/profiles/{p2['id']}/mandatory", params={"key": "1|12:00|4LF432|A|Disparut|L"})
     assert r.status_code == 200 and r.json()["mandatory"] == []
 
@@ -149,3 +149,137 @@ def test_migration_adds_column_to_old_database(client):
     assert old["mandatory"] == []
     sd = _item(client, old["id"], "SD", "L")
     assert _mark(client, old["id"], sd["session"]["id"])["mandatory"] == [sd["session"]["key"]]
+
+
+# ---- moved / added classes ------------------------------------------------------
+
+
+def _swap_sd_lab(client, pid, both_weeks=False):
+    """Swap Ana's SD lab (Tue 12:00 odd) to a free one in another group; returns (swap item, target)."""
+    sd = _item(client, pid, "SD", "L")
+    alts = client.get(f"/api/profiles/{pid}/alternatives/{sd['session']['id']}").json()["alternatives"]
+    target = next(a for a in alts if a["week"] == "odd" and not a["conflicts"] and not a["blocked_by"])
+    r = client.post(
+        f"/api/profiles/{pid}/overrides",
+        json={"action": "swap", "source_id": sd["session"]["id"], "target_id": target["id"], "both_weeks": both_weeks},
+    )
+    assert r.status_code == 201, r.text
+    tt = client.get(f"/api/profiles/{pid}/timetable?week=odd").json()
+    swap = next(i for i in tt["items"] if i["status"] == "swap")
+    return swap, target
+
+
+def test_moved_class_can_be_marked_and_unmarked(client):
+    pid = _profile(client)["id"]
+    swap, target = _swap_sd_lab(client, pid)
+    assert swap["mandatory"] is False
+    _mark(client, pid, swap["session"]["id"])
+
+    tt = client.get(f"/api/profiles/{pid}/timetable?week=odd").json()
+    swap = next(i for i in tt["items"] if i["status"] == "swap")
+    ghost = next(i for i in tt["items"] if i["status"] == "moved")
+    assert swap["mandatory"] is True and ghost["swap_mandatory"] is True
+    assert client.get(f"/api/profiles/{pid}/overrides").json()[0]["mandatory"] is True
+    listed = client.get(f"/api/profiles/{pid}/mandatory").json()
+    assert [(m["action"], m["session"]["course"], m["replaces"]["day"]) for m in listed] == [("swap", "SD", 1)]
+    # the profile-level key list is untouched: the flag lives on the change
+    prof = client.get(f"/api/profiles/{pid}").json()
+    assert prof["mandatory"] == [] and prof["mandatory_changes"] == 1
+
+    r = client.delete(f"/api/profiles/{pid}/mandatory?session_id={swap['session']['id']}")
+    assert r.status_code == 200
+    tt = client.get(f"/api/profiles/{pid}/timetable?week=odd").json()
+    assert next(i for i in tt["items"] if i["status"] == "swap")["mandatory"] is False
+    # once unmarked it can be undone normally
+    assert client.delete(f"/api/profiles/{pid}/overrides/{swap['override_id']}").status_code == 204
+
+
+def test_mandatory_change_is_locked_in_place(client):
+    pid = _profile(client)["id"]
+    swap, _target = _swap_sd_lab(client, pid)
+    _mark(client, pid, swap["session"]["id"])
+    oid = swap["override_id"]
+
+    # can't be undone
+    r = client.delete(f"/api/profiles/{pid}/overrides/{oid}")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "mandatory"
+    # "clear all" keeps it
+    r = client.delete(f"/api/profiles/{pid}/overrides").json()
+    assert r == {"removed": 0, "kept": 1}
+    # locking the whole course keeps it
+    out = client.patch(f"/api/profiles/{pid}", json={"locked": ["SD|L"]}).json()
+    assert out["cleared_overrides"] == 0 and out["override_count"] == 1
+    client.patch(f"/api/profiles/{pid}", json={"locked": []})
+    # the original (moved-away) class can't be marked mandatory while its swap is locked in
+    tt = client.get(f"/api/profiles/{pid}/timetable?week=odd").json()
+    ghost = next(i for i in tt["items"] if i["status"] == "moved")
+    r = client.post(f"/api/profiles/{pid}/mandatory", json={"session_id": ghost["session"]["id"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "mandatory_swap"
+    # nothing from another group can be added on top of it, even forced
+    s = swap["session"]
+    res = client.get(f"/api/classes?profile_id={pid}&week=odd&day={s['day']}&start={s['start']}").json()["results"]
+    for other in [x for x in res if x["id"] != s["id"] and not x["added_override_id"]]:
+        assert other["blocked_by"], other
+        r = client.post(f"/api/profiles/{pid}/overrides", json={"action": "extra", "target_id": other["id"], "force": True})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "mandatory_conflict"
+
+
+def test_added_extra_can_be_marked(client):
+    pid = _profile(client)["id"]
+    res = client.get(f"/api/classes?profile_id={pid}&week=even&q=CAE&kind=L").json()["results"]
+    target = next(x for x in res if not x["conflicts"])
+    assert client.post(f"/api/profiles/{pid}/overrides", json={"action": "extra", "target_id": target["id"]}).status_code == 201
+    _mark(client, pid, target["id"])
+    tt = client.get(f"/api/profiles/{pid}/timetable?week=even").json()
+    extra = next(i for i in tt["items"] if i["status"] == "extra")
+    assert extra["mandatory"] is True
+    # search marks it as mandatory too
+    again = client.get(f"/api/classes?profile_id={pid}&week=even&q=CAE&kind=L").json()["results"]
+    assert next(x for x in again if x["id"] == target["id"])["mandatory"] is True
+
+
+def test_both_weeks_change_is_marked_as_a_pair(client):
+    pid = _profile(client)["id"]
+    sar = _item(client, pid, "SAR", "L")  # weekly for 4LF432 A
+    alts = client.get(f"/api/profiles/{pid}/alternatives/{sar['session']['id']}").json()["alternatives"]
+    weekly = next(a for a in alts if a["every_week"] and a["week"] == "odd" and not a["conflicts"])
+    r = client.post(
+        f"/api/profiles/{pid}/overrides",
+        json={"action": "swap", "source_id": sar["session"]["id"], "target_id": weekly["id"], "both_weeks": True},
+    )
+    assert len(r.json()["created"]) == 2
+    _mark(client, pid, weekly["id"])
+    for week in ("odd", "even"):
+        tt = client.get(f"/api/profiles/{pid}/timetable?week={week}").json()
+        assert next(i for i in tt["items"] if i["status"] == "swap")["mandatory"] is True, week
+    listed = client.get(f"/api/profiles/{pid}/mandatory").json()
+    assert len(listed) == 1  # one entry for the pair
+    r = client.delete(f"/api/profiles/{pid}/mandatory?override_id={listed[0]['override_id']}")
+    assert r.status_code == 200
+    assert all(not o["mandatory"] for o in client.get(f"/api/profiles/{pid}/overrides").json())
+
+
+def test_two_mandatory_classes_cannot_overlap(client):
+    pid = _profile(client)["id"]
+    # forced extra on top of Ana's own SAR lab (Tue 10:00), then mark both
+    sar = _item(client, pid, "SAR", "L")
+    tue10 = client.get(f"/api/classes?profile_id={pid}&week=odd&day=1&start=10:00").json()["results"]
+    extra = next(x for x in tue10 if x["conflicts"])
+    assert client.post(f"/api/profiles/{pid}/overrides", json={"action": "extra", "target_id": extra["id"], "force": True}).status_code == 201
+    _mark(client, pid, extra["id"])
+    r = client.post(f"/api/profiles/{pid}/mandatory", json={"session_id": sar["session"]["id"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "mandatory_conflict"
+
+
+def test_migration_adds_override_column(client):
+    from sqlalchemy import inspect, text
+
+    from app.database import engine, init_db
+
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE overrides DROP COLUMN mandatory"))
+    init_db()
+    assert "mandatory" in {c["name"] for c in inspect(engine).get_columns("overrides")}
+    pid = _profile(client)["id"]
+    swap, _ = _swap_sd_lab(client, pid)
+    assert swap["mandatory"] is False

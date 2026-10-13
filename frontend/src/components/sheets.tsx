@@ -91,6 +91,49 @@ function InfoBox({ children, tone = "slate" }: { children: ReactNode; tone?: "sl
   return <div className={`rounded-xl p-3 text-sm ring-1 ${tones[tone]}`}>{children}</div>;
 }
 
+/** The "Prezență obligatorie" switch, shared by own, moved-in and added classes. */
+function MandatorySwitch({
+  on,
+  busy,
+  onChange,
+  label,
+  description,
+  children,
+}: {
+  on: boolean;
+  busy: boolean;
+  onChange: (on: boolean) => void;
+  label: string;
+  description: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={
+        on
+          ? "rounded-xl bg-amber-50 p-3 ring-2 ring-amber-300 dark:bg-amber-500/10 dark:ring-amber-500/40"
+          : "rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10"
+      }
+    >
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-start gap-2.5">
+          {on ? (
+            <Lock className="mt-0.5 size-4 shrink-0 text-amber-500" />
+          ) : (
+            <LockOpen className="mt-0.5 size-4 shrink-0 text-slate-400" />
+          )}
+          <div>
+            <div className="text-sm font-medium">Prezență obligatorie</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">{description}</div>
+          </div>
+        </div>
+        <Switch checked={on} onChange={onChange} disabled={busy} label={label} />
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /** "Marți, 13 oct · 12:00–14:00 · săptămână impară" */
 function whenLabel(day: number, start: string, end: string, week: Week, date?: ISODate) {
   const d = date ? `${DAYS[day]}, ${formatDayMonth(date)}` : DAYS[day];
@@ -190,27 +233,51 @@ export function ClassSheet({
               Participi la această oră cu <b>{audienceLabel(item.moved_to)}</b>, {DAYS[item.moved_to.day].toLowerCase()}{" "}
               {timeRange(item.moved_to)} (săptămână {WEEK_LABEL[item.moved_to.week]}).
             </p>
-            <Button
-              size="sm"
-              className="mt-2"
-              loading={busy === "undo"}
-              onClick={() => run("undo", () => removeOverride(item.override_id!, "Schimbul a fost anulat"))}
-            >
-              <Undo2 className="size-3.5" /> Anulează schimbul
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="mt-2 ml-1"
-              loading={busy === "mandatory"}
-              onClick={() =>
-                window.confirm("Activitatea va reveni la grupa ta și schimbul va fi anulat. Continui?") &&
-                run("mandatory", () => toggleMandatory(item, true))
-              }
-            >
-              <Lock className="size-3.5" /> Fă-o obligatorie
-            </Button>
+            {item.swap_mandatory ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                <Lock className="size-3.5 shrink-0" />
+                Schimbul are prezență obligatorie și este fixat. Deschide ora mutată și dezactivează marcajul ca să-l
+                poți anula.
+              </p>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  loading={busy === "undo"}
+                  onClick={() => run("undo", () => removeOverride(item.override_id!, "Schimbul a fost anulat"))}
+                >
+                  <Undo2 className="size-3.5" /> Anulează schimbul
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="mt-2 ml-1"
+                  loading={busy === "mandatory"}
+                  onClick={() =>
+                    window.confirm("Activitatea va reveni la grupa ta și schimbul va fi anulat. Continui?") &&
+                    run("mandatory", () => toggleMandatory(item, true))
+                  }
+                >
+                  <Lock className="size-3.5" /> Fă-o obligatorie
+                </Button>
+              </>
+            )}
           </InfoBox>
+        )}
+
+        {(item.status === "swap" || item.status === "extra") && item.override_id && (
+          <MandatorySwitch
+            on={mandatory}
+            busy={busy === "mandatory"}
+            onChange={(v) => void setMandatoryOn(v)}
+            label={`Prezență obligatorie pentru ${s.course} (${kindLower}) cu ${audienceLabel(s)}`}
+            description={
+              item.status === "swap"
+                ? "Fixează acest schimb: ora rămâne la noua grupă, schimbul nu poate fi anulat din greșeală, iar nicio altă oră nu poate fi adăugată peste ea."
+                : "Fixează această oră suplimentară: nu poate fi eliminată din greșeală, iar nicio altă oră nu poate fi adăugată peste ea."
+            }
+          />
         )}
 
         {(item.status === "swap" || item.status === "extra") && item.override_id && (
@@ -227,55 +294,41 @@ export function ClassSheet({
                 </>
               )}
             </p>
-            <Button
-              size="sm"
-              className="mt-2"
-              loading={busy === "undo"}
-              onClick={() =>
-                run("undo", () =>
-                  removeOverride(
-                    item.override_id!,
-                    item.status === "swap" ? "Schimbul a fost anulat" : "Ora suplimentară a fost eliminată",
-                  ),
-                )
-              }
-            >
-              <Undo2 className="size-3.5" /> {item.status === "swap" ? "Anulează schimbul" : "Elimină din orarul meu"}
-            </Button>
+            {mandatory ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+                <Lock className="size-3.5 shrink-0" />
+                {item.status === "swap" ? "Schimbul este fixat" : "Ora este fixată"} — dezactivează prezența obligatorie
+                ca să o poți anula.
+              </p>
+            ) : (
+              <Button
+                size="sm"
+                className="mt-2"
+                loading={busy === "undo"}
+                onClick={() =>
+                  run("undo", () =>
+                    removeOverride(
+                      item.override_id!,
+                      item.status === "swap" ? "Schimbul a fost anulat" : "Ora suplimentară a fost eliminată",
+                    ),
+                  )
+                }
+              >
+                <Undo2 className="size-3.5" /> {item.status === "swap" ? "Anulează schimbul" : "Elimină din orarul meu"}
+              </Button>
+            )}
           </InfoBox>
         )}
 
         {isNative && (
           <>
-            <div
-              className={
-                mandatory
-                  ? "rounded-xl bg-amber-50 p-3 ring-2 ring-amber-300 dark:bg-amber-500/10 dark:ring-amber-500/40"
-                  : "rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10"
-              }
+            <MandatorySwitch
+              on={mandatory}
+              busy={busy === "mandatory"}
+              onChange={(v) => void setMandatoryOn(v)}
+              label={`Prezență obligatorie pentru ${s.course} (${kindLower})`}
+              description="Doar această activitate: rămâne la grupa ta, nu poate fi mutată, iar nicio altă oră nu poate fi adăugată peste ea."
             >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-start gap-2.5">
-                  {mandatory ? (
-                    <Lock className="mt-0.5 size-4 shrink-0 text-amber-500" />
-                  ) : (
-                    <LockOpen className="mt-0.5 size-4 shrink-0 text-slate-400" />
-                  )}
-                  <div>
-                    <div className="text-sm font-medium">Prezență obligatorie</div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      Doar această activitate: rămâne la grupa ta, nu poate fi mutată, iar nicio altă oră nu poate fi
-                      adăugată peste ea.
-                    </div>
-                  </div>
-                </div>
-                <Switch
-                  checked={mandatory}
-                  onChange={(v) => void setMandatoryOn(v)}
-                  disabled={busy === "mandatory"}
-                  label={`Prezență obligatorie pentru ${s.course} (${kindLower})`}
-                />
-              </div>
               <div className="mt-3 flex items-center justify-between gap-4 border-t border-slate-200/70 pt-3 dark:border-white/10">
                 <div className="text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-medium text-slate-700 dark:text-slate-300">
@@ -285,7 +338,7 @@ export function ClassSheet({
                 </div>
                 <Switch checked={locked} onChange={toggleLock} label={`Blochează toate orele de ${kindLower} ${s.course}`} />
               </div>
-            </div>
+            </MandatorySwitch>
 
             {!locked && !mandatory && (
               <section>
