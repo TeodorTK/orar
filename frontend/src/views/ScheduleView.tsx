@@ -149,7 +149,7 @@ export function ScheduleView({ goSettings }: { goSettings: () => void }) {
                 className={cx(
                   "rounded-full px-1.5 py-px font-semibold",
                   parity === "odd"
-                    ? "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300"
+                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
                     : "bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300",
                 )}
               >

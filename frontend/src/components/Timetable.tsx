@@ -6,6 +6,20 @@ import { cx, DAYS, DAYS_SHORT, plural, shortTime } from "../lib/format";
 import { ClassCard } from "./classes";
 import type { SlotRef } from "./sheets";
 
+const MAX_DOTS = 5;
+
+/** One dot per class that day, in time order. Mandatory classes are flagged; when a day has
+ *  more classes than dots, mandatory ones are kept first so they never get hidden. */
+function dayDots(items: TimetableItem[], day: number): { mandatory: boolean }[] {
+  const active = items
+    .filter((i) => i.session.day === day && i.status !== "moved")
+    .sort((a, b) => a.session.start.localeCompare(b.session.start))
+    .map((i, order) => ({ order, mandatory: !!(i.mandatory || i.locked) }));
+  if (active.length <= MAX_DOTS) return active;
+  const kept = [...active.filter((d) => d.mandatory), ...active.filter((d) => !d.mandatory)].slice(0, MAX_DOTS);
+  return kept.sort((a, b) => a.order - b.order);
+}
+
 interface Props {
   items: TimetableItem[];
   slots: Meta["slots"];
@@ -123,12 +137,18 @@ export function Timetable({ items, slots, week, weekStart, today, onOpenItem, on
         <div className="no-scrollbar -mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4">
           {days.map((d) => {
             const count = items.filter((i) => i.session.day === d && i.status !== "moved").length;
+            const dots = dayDots(items, d);
+            const mandatoryCount = items.filter(
+              (i) => i.session.day === d && i.status !== "moved" && (i.mandatory || i.locked),
+            ).length;
             return (
               <button
                 key={d}
                 onClick={() => setDay(d)}
                 aria-pressed={d === day}
-                aria-label={`${DAYS[d]}, ${formatDayMonth(dateOf(d))}, ${plural(count, "oră", "ore")}`}
+                aria-label={`${DAYS[d]}, ${formatDayMonth(dateOf(d))}, ${plural(count, "oră", "ore")}${
+                  mandatoryCount ? `, ${plural(mandatoryCount, "obligatorie", "obligatorii")}` : ""
+                }`}
                 className={cx(
                   "relative flex min-w-[3.6rem] flex-1 flex-col items-center rounded-xl px-1.5 py-2 transition",
                   d === day
@@ -141,11 +161,21 @@ export function Timetable({ items, slots, week, weekStart, today, onOpenItem, on
                   {isToday(d) ? "Azi" : DAYS_SHORT[d]}
                 </span>
                 <span className="text-[13px] font-semibold tabular-nums">{formatDayMonth(dateOf(d))}</span>
-                <span className="mt-1 flex h-1.5 gap-0.5">
-                  {Array.from({ length: Math.min(count, 5) }, (_, k) => (
+                <span className="mt-1 flex h-1.5 items-center gap-0.5" aria-hidden>
+                  {dots.map((dot, k) => (
                     <span
                       key={k}
-                      className={cx("size-1 rounded-full", d === day ? "bg-indigo-200" : "bg-slate-300 dark:bg-slate-600")}
+                      className={cx(
+                        "rounded-full",
+                        dot.mandatory ? "size-1.5" : "size-1",
+                        dot.mandatory
+                          ? d === day
+                            ? "bg-amber-300"
+                            : "bg-amber-500 dark:bg-amber-400"
+                          : d === day
+                            ? "bg-indigo-200"
+                            : "bg-slate-300 dark:bg-slate-600",
+                      )}
                     />
                   ))}
                 </span>

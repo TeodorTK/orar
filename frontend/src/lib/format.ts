@@ -18,29 +18,33 @@ interface KindStyle {
 }
 
 export const KIND: Record<Kind, KindStyle> = {
+  // Curs — green
   C: {
     label: "Curs",
-    card: "bg-indigo-50 border-indigo-500 dark:bg-indigo-500/10 dark:border-indigo-400",
-    pill: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300",
-    dot: "bg-indigo-500",
+    card: "bg-emerald-50 border-emerald-500 dark:bg-emerald-500/10 dark:border-emerald-400",
+    pill: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300",
+    dot: "bg-emerald-500 dark:bg-emerald-400",
   },
+  // Laborator — purple
   L: {
     label: "Laborator",
-    card: "bg-emerald-50 border-emerald-500 dark:bg-emerald-500/10 dark:border-emerald-400",
-    pill: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
-    dot: "bg-emerald-500",
+    card: "bg-purple-50 border-purple-500 dark:bg-purple-500/10 dark:border-purple-400",
+    pill: "bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300",
+    dot: "bg-purple-500 dark:bg-purple-400",
   },
+  // Proiect — pink
   P: {
     label: "Proiect",
-    card: "bg-amber-50 border-amber-500 dark:bg-amber-500/10 dark:border-amber-400",
-    pill: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
-    dot: "bg-amber-500",
+    card: "bg-pink-50 border-pink-500 dark:bg-pink-500/10 dark:border-pink-400",
+    pill: "bg-pink-100 text-pink-700 dark:bg-pink-500/20 dark:text-pink-300",
+    dot: "bg-pink-500 dark:bg-pink-400",
   },
+  // Seminar — blue
   S: {
     label: "Seminar",
-    card: "bg-sky-50 border-sky-500 dark:bg-sky-500/10 dark:border-sky-400",
-    pill: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300",
-    dot: "bg-sky-500",
+    card: "bg-blue-50 border-blue-500 dark:bg-blue-500/10 dark:border-blue-400",
+    pill: "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300",
+    dot: "bg-blue-500 dark:bg-blue-400",
   },
   O: {
     label: "Altele",

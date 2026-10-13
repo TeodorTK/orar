@@ -8,12 +8,12 @@ export function StatusBadges({ item }: { item: TimetableItem }) {
   return (
     <>
       {item.status === "swap" && (
-        <Badge tone="violet">
+        <Badge tone="cyan">
           <ArrowRightLeft className="size-3" /> Mutată aici
         </Badge>
       )}
       {item.status === "extra" && (
-        <Badge tone="indigo">
+        <Badge tone="cyan">
           <Plus className="size-3" /> Suplimentară
         </Badge>
       )}
@@ -70,7 +70,7 @@ export function ClassCard({
             ? "ring-2 ring-rose-400/70 dark:ring-rose-500/50"
             : mandatory
               ? "ring-2 ring-amber-400 dark:ring-amber-400/70"
-              : crossGroup && "ring-1 ring-violet-300 dark:ring-violet-500/40",
+              : crossGroup && "ring-1 ring-cyan-300 dark:ring-cyan-500/40",
         )}
       >
         <div className="min-w-0">
@@ -87,7 +87,7 @@ export function ClassCard({
           <div className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">{formatProfessor(s.professor)}</div>
         )}
         {(crossGroup || moved) && (
-          <div className="mt-1.5 truncate text-[11px] font-medium text-violet-600 dark:text-violet-300">
+          <div className="mt-1.5 truncate text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
             {moved && item.moved_to
               ? `→ ${audienceLabel(item.moved_to)}, ${DAYS_SHORT[item.moved_to.day]} ${timeRange(item.moved_to)}`
               : `cu ${audienceLabel(s)}`}
@@ -179,7 +179,7 @@ export function OfferingRow({
       className={cx(
         "rounded-xl p-3 ring-1",
         o.added_override_id
-          ? "bg-violet-50/60 ring-violet-200 dark:bg-violet-500/5 dark:ring-violet-500/30"
+          ? "bg-cyan-50/60 ring-cyan-200 dark:bg-cyan-500/5 dark:ring-cyan-500/30"
           : blockedBy.length
             ? "bg-slate-50 ring-slate-200 dark:bg-white/[0.02] dark:ring-white/10"
             : "bg-white ring-slate-200 dark:bg-white/[0.02] dark:ring-white/10",
@@ -191,7 +191,7 @@ export function OfferingRow({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold">{o.course}</span>
             <KindPill kind={o.kind} />
-            {o.added_override_id && <Badge tone="violet">În orarul tău</Badge>}
+            {o.added_override_id && <Badge tone="cyan">În orarul tău</Badge>}
             {o.native && o.mandatory && <MandatoryBadge />}
             {o.locked && !o.native && (
               <Badge tone="amber">

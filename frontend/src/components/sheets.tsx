@@ -82,10 +82,10 @@ function useRemoveOverride() {
   );
 }
 
-function InfoBox({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "violet" | "amber" }) {
+function InfoBox({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "cyan" | "amber" }) {
   const tones = {
     slate: "bg-slate-50 text-slate-600 ring-slate-200 dark:bg-white/[0.03] dark:text-slate-300 dark:ring-white/10",
-    violet: "bg-violet-50 text-violet-800 ring-violet-200 dark:bg-violet-500/10 dark:text-violet-200 dark:ring-violet-500/30",
+    cyan: "bg-cyan-50 text-cyan-800 ring-cyan-200 dark:bg-cyan-500/10 dark:text-cyan-200 dark:ring-cyan-500/30",
     amber: "bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30",
   };
   return <div className={`rounded-xl p-3 text-sm ring-1 ${tones[tone]}`}>{children}</div>;
@@ -228,7 +228,7 @@ export function ClassSheet({
         </div>
 
         {item.status === "moved" && item.moved_to && item.override_id && (
-          <InfoBox tone="violet">
+          <InfoBox tone="cyan">
             <p>
               Participi la această oră cu <b>{audienceLabel(item.moved_to)}</b>, {DAYS[item.moved_to.day].toLowerCase()}{" "}
               {timeRange(item.moved_to)} (săptămână {WEEK_LABEL[item.moved_to.week]}).
@@ -281,7 +281,7 @@ export function ClassSheet({
         )}
 
         {(item.status === "swap" || item.status === "extra") && item.override_id && (
-          <InfoBox tone="violet">
+          <InfoBox tone="cyan">
             <p>
               {item.status === "swap" && item.replaces ? (
                 <>
@@ -386,7 +386,7 @@ export function ClassSheet({
                         o={a}
                         actions={
                           a.added_override_id ? (
-                            <Badge tone="violet">Deja adăugată</Badge>
+                            <Badge tone="cyan">Deja adăugată</Badge>
                           ) : (
                             <>
                               <Button
@@ -500,7 +500,7 @@ export function SlotSheet({ slot, onClose }: { slot: SlotRef | null; onClose: ()
               o={r}
               actions={
                 r.added_override_id ? (
-                  <Badge tone="violet">Deja adăugată</Badge>
+                  <Badge tone="cyan">Deja adăugată</Badge>
                 ) : r.locked ? (
                   <span className="text-xs text-amber-600 dark:text-amber-400">Blocată — participi cu grupa ta</span>
                 ) : (

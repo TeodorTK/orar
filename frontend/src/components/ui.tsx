@@ -133,12 +133,12 @@ export function KindPill({ kind, className }: { kind: Kind; className?: string }
   );
 }
 
-export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "rose" | "violet" | "indigo" }) {
+export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "amber" | "rose" | "cyan" | "indigo" }) {
   const tones = {
     slate: "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300",
     amber: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
     rose: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
-    violet: "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
+    cyan: "bg-cyan-100 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300",
     indigo: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
   };
   return (

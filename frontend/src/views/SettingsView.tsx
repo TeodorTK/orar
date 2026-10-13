@@ -451,7 +451,7 @@ function MandatoryList() {
                         {s.room && ` · sala ${s.room}`}
                       </div>
                       {m.action && (
-                        <div className="mt-0.5 text-xs font-medium text-violet-600 dark:text-violet-300">
+                        <div className="mt-0.5 text-xs font-medium text-cyan-700 dark:text-cyan-300">
                           {m.action === "swap" && m.replaces
                             ? `Mutată la ${audienceLabel(s)} (în loc de ${DAYS_SHORT[m.replaces.day]} ${timeRange(m.replaces)})`
                             : `Suplimentară cu ${audienceLabel(s)}`}
@@ -571,7 +571,7 @@ function ChangesSection() {
               {o.stale ? (
                 <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
               ) : o.action === "swap" ? (
-                <ArrowRightLeft className="mt-0.5 size-4 shrink-0 text-violet-500" />
+                <ArrowRightLeft className="mt-0.5 size-4 shrink-0 text-cyan-500" />
               ) : (
                 <Plus className="mt-0.5 size-4 shrink-0 text-indigo-500" />
               )}
