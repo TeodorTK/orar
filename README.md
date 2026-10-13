@@ -19,6 +19,7 @@ A web app for the IESC faculty timetable. Upload the official Excel file, pick y
 | **Automatic par/impar** | The week type is computed from the date in Romanian time (Europe/Bucharest), counting whole Mon–Sun weeks from a configurable anchor week (default: 5–11 Oct 2026 = odd). Navigating to any week picks the right type automatically. |
 | **Romanian UI** | All interface text, buttons, messages and server errors are in Romanian. |
 | **Cross-scheduling** | Tap one of your classes to see the same course and type in other groups/subgroups (this week type or both), with overlap detection, then **Swap to this** or **Add as extra**. "Apply to both weeks" creates the matching change for the other parity. Tap an empty slot to see what other groups have then. **Explore** searches every class by course, professor, room, group, day or type. |
+| **Prezență obligatorie** | Mark any single activity of yours (course, seminar, lab or project) as mandatory with the lock button on its card, from its detail sheet, or manage the list in Settings. A mandatory activity stays with your group: it can't be swapped, and no class from another group can be added on top of it, not even with "add anyway". Overlapping classes are shown as *Indisponibilă* with the reason. Marking an activity removes any existing change that contradicts it. Marked cards get an amber outline and an **Obligatoriu** badge. |
 | **Course locking** | Lock a course per type (e.g. *SD Lab* but not *SD Course*). Locked classes can't be swapped, and the same course can't be pulled from other groups. This is enforced server-side, and locking a course removes any existing changes for it. |
 | **Survives re-uploads** | Changes refer to classes by day, time, group and course, not database IDs, so a corrected timetable keeps your swaps. Changes that no longer match get flagged for review. |
 
@@ -171,6 +172,7 @@ Interactive docs: `/api/docs`.
 | GET | `/api/profiles/{id}/timetable?date=YYYY-MM-DD` | effective timetable for that calendar week (type computed from the date; `?week=odd\|even` forces one) |
 | GET | `/api/profiles/{id}/alternatives/{sessionId}` | same course+type in other groups |
 | GET | `/api/classes?profile_id=&q=&week=&day=&start=&kind=&group=` | search all classes |
+| GET/POST/DELETE | `/api/profiles/{id}/mandatory` | list / mark (`{"session_id"}`) / unmark (`?session_id=` or `?key=`) mandatory activities |
 | GET/POST/DELETE | `/api/profiles/{id}/overrides[/{oid}]` | list / create (`swap`/`extra`, `both_weeks`, `force`) / remove |
 
 ### Excel format notes

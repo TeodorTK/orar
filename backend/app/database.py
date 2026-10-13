@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -48,3 +48,28 @@ def init_db() -> None:
     except OperationalError as exc:  # another worker created the tables first
         if "already exists" not in str(exc):
             raise
+    _add_missing_columns()
+
+
+# Columns added after the first release. `create_all` never alters existing tables,
+# so databases created by an older version get them here.
+_LATE_COLUMNS = {
+    "profiles": {"mandatory": "JSON DEFAULT '[]'"},
+}
+
+
+def _add_missing_columns() -> None:
+    insp = inspect(engine)
+    for table, columns in _LATE_COLUMNS.items():
+        if not insp.has_table(table):
+            continue
+        existing = {c["name"] for c in insp.get_columns(table)}
+        for name, ddl in columns.items():
+            if name in existing:
+                continue
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+            except OperationalError as exc:  # another worker added it first
+                if "duplicate column" not in str(exc).lower():
+                    raise

@@ -1,8 +1,8 @@
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, UserPlus } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, Lock, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type Timetable as TimetableData, type TimetableItem } from "../api";
 import { CreateProfileForm, GroupPicker, UploadCard } from "../components/forms";
-import { ClassSheet, SlotSheet, type SlotRef } from "../components/sheets";
+import { ClassSheet, SlotSheet, useMandatoryToggle, type SlotRef } from "../components/sheets";
 import { Timetable } from "../components/Timetable";
 import { Badge, Button, Card, EmptyState, Spinner } from "../components/ui";
 import { addDays, formatWeekRange, mondayOf, parityOf, todayISO, weeksFrom } from "../lib/calendar";
@@ -25,6 +25,7 @@ export function ScheduleView({ goSettings }: { goSettings: () => void }) {
   const [loading, setLoading] = useState(false);
   const [openItem, setOpenItem] = useState<TimetableItem | null>(null);
   const [openSlot, setOpenSlot] = useState<SlotRef | null>(null);
+  const toggleMandatory = useMandatoryToggle();
 
   const anchor = meta?.calendar && { date: meta.calendar.anchor_date, parity: meta.calendar.anchor_parity };
   const parity = anchor ? parityOf(weekStart, anchor) : "odd";
@@ -68,6 +69,7 @@ export function ScheduleView({ goSettings }: { goSettings: () => void }) {
       swaps: items.filter((i) => i.status === "swap").length,
       extras: items.filter((i) => i.status === "extra").length,
       conflicts: active.filter((i) => i.conflict).length,
+      mandatory: active.filter((i) => i.mandatory || i.locked).length,
     };
   }, [data]);
 
@@ -128,6 +130,7 @@ export function ScheduleView({ goSettings }: { goSettings: () => void }) {
                 {plural(stats.count, "oră", "ore")}
                 {stats.swaps > 0 && ` · ${plural(stats.swaps, "mutată", "mutate")}`}
                 {stats.extras > 0 && ` · ${plural(stats.extras, "suplimentară", "suplimentare")}`}
+                {stats.mandatory > 0 && ` · ${plural(stats.mandatory, "obligatorie", "obligatorii")}`}
               </span>
             )}
           </div>
@@ -200,6 +203,7 @@ export function ScheduleView({ goSettings }: { goSettings: () => void }) {
             today={today}
             onOpenItem={setOpenItem}
             onOpenSlot={setOpenSlot}
+            onToggleMandatory={(i) => void toggleMandatory(i, !i.mandatory)}
           />
           {loading && (
             <div className="absolute inset-x-0 top-24 flex justify-center">
@@ -230,9 +234,12 @@ function Legend() {
           {KIND[k].label}
         </span>
       ))}
+      <span className="flex items-center gap-1.5">
+        <Lock className="size-3 text-amber-500" /> Prezență obligatorie
+      </span>
       <span className="hidden sm:inline">
-        · Apasă pe o oră pentru alternative sau pe un interval liber pentru a găsi una. Folosește ← → pentru a schimba
-        săptămâna.
+        · Apasă pe o oră pentru alternative, pe lacătul ei ca s-o faci obligatorie, sau pe un interval liber pentru a
+        găsi una. Folosește ← → pentru a schimba săptămâna.
       </span>
     </div>
   );

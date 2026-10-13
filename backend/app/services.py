@@ -19,6 +19,7 @@ from .parser import ParsedSchedule, norm
 
 WEEKS = ("odd", "even")
 _KIND_RO = {"C": "curs", "S": "seminar", "L": "laborator", "P": "proiect", "O": "altele"}
+_DAYS_RO = ["luni", "marți", "miercuri", "joi", "vineri", "sâmbătă", "duminică"]
 
 
 def other_week(week: str) -> str:
@@ -273,6 +274,24 @@ def _is_locked(profile: Profile, s: S) -> bool:
     return lock_key(s.course, s.kind) in set(profile.locked or [])
 
 
+def _is_mandatory(idx: ScheduleIndex, profile: Profile, s: S) -> bool:
+    """Marked "prezență obligatorie". Matches any audience row of the same physical
+    class, so a lecture shared by both subgroups is found whichever row was marked."""
+    keys = set(profile.mandatory or [])
+    return bool(keys) and any(m.key in keys for m in idx.by_phys[s.phys])
+
+
+def _mandatory_sessions(idx: ScheduleIndex, profile: Profile, week: str) -> list[S]:
+    if not profile.mandatory:
+        return []
+    return [s for s in idx.natives(profile, week) if _is_mandatory(idx, profile, s)]
+
+
+def _describe(s: S) -> str:
+    """"SD (laborator), luni 16:00" — for error messages."""
+    return f"{s.course} ({_KIND_RO.get(s.kind, s.kind)}), {_DAYS_RO[s.day]} {s.start}"
+
+
 def _active_sessions(idx: ScheduleIndex, profile: Profile, resolved: list[_Resolved], week: str) -> list[S]:
     """Sessions the student actually attends in the given week (after overrides)."""
     moved = {r.source.phys for r in resolved if not r.stale and r.override.action == "swap"}
@@ -288,7 +307,12 @@ def timetable(idx: ScheduleIndex, profile: Profile, week: str) -> dict:
 
     items = []
     for s in idx.natives(profile, week):
-        item = {"session": idx.offering(s), "status": "native", "locked": _is_locked(profile, s)}
+        item = {
+            "session": idx.offering(s),
+            "status": "native",
+            "locked": _is_locked(profile, s),
+            "mandatory": _is_mandatory(idx, profile, s),
+        }
         if s.phys in moved:
             r = moved[s.phys]
             item.update(status="moved", override_id=r.override.id, moved_to=idx.offering(r.target))
@@ -347,9 +371,13 @@ class _Ctx:
         self.native_phys = {n.phys for n in idx.natives(profile)}
         self.active = {w: _active_sessions(idx, profile, self.resolved, w) for w in WEEKS}
         self.added = {r.target.phys: r.override.id for r in self.resolved if not r.stale}
+        self.mandatory = {w: _mandatory_sessions(idx, profile, w) for w in WEEKS}
 
     def annotate(self, s: S, free_phys: tuple | None = None) -> dict:
-        """Offering + per-profile flags: native / locked / conflicts / already added."""
+        """Offering + per-profile flags: native / locked / mandatory / conflicts / already added.
+
+        `blocked_by` lists mandatory activities this class overlaps — adding it is refused.
+        """
         conflicts = [
             self.idx.offering(a)
             for a in self.active[s.week]
@@ -359,6 +387,10 @@ class _Ctx:
             **self.idx.offering(s),
             "native": s.phys in self.native_phys,
             "locked": _is_locked(self.profile, s),
+            "mandatory": s.phys in self.native_phys and _is_mandatory(self.idx, self.profile, s),
+            "blocked_by": [
+                self.idx.offering(m) for m in self.mandatory[s.week] if m.phys != s.phys and m.overlaps(s)
+            ],
             "conflicts": conflicts,
             "added_override_id": self.added.get(s.phys),
         }
@@ -379,6 +411,7 @@ def alternatives(idx: ScheduleIndex, profile: Profile, session_id: int) -> dict:
     return {
         "source": idx.offering(src),
         "locked": _is_locked(profile, src),
+        "mandatory": _is_mandatory(idx, profile, src),
         "alternatives": [ctx.annotate(c, free_phys=src.phys) for c in candidates],
     }
 
@@ -456,6 +489,11 @@ def create_overrides(
             raise OverrideError(400, "mismatch", "Poți schimba doar cu aceeași materie și același tip de activitate.")
         if _is_locked(profile, source):
             raise OverrideError(403, "locked", f"{source.course} ({_KIND_RO.get(source.kind, source.kind)}) este blocat la grupa ta.")
+        if _is_mandatory(idx, profile, source):
+            raise OverrideError(
+                403, "mandatory",
+                f"{_describe(source)} are prezență obligatorie cu grupa ta — nu poate fi mutată.",
+            )  # fmt: skip
 
     pairs: list[tuple[S | None, S]] = [(source, target)]
     if both_weeks:
@@ -474,6 +512,13 @@ def create_overrides(
                 raise OverrideError(409, "duplicate", "Ora este deja în orarul tău.")
             if src is not None and r.source is not None and r.source.phys == src.phys:
                 raise OverrideError(409, "already_moved", "Ora a fost deja schimbată. Anulează mai întâi schimbul existent.")
+        # Overlapping a mandatory activity is refused outright — `force` can't override it.
+        blocking = [m for m in _mandatory_sessions(idx, profile, tgt.week) if m.overlaps(tgt)]
+        if blocking:
+            raise OverrideError(
+                409, "mandatory_conflict",
+                f"Se suprapune cu {_describe(blocking[0])}, care are prezență obligatorie. Ora nu poate fi adăugată.",
+            )  # fmt: skip
         if not force:
             active = _active_sessions(idx, profile, resolved, tgt.week)
             clash = [a for a in active if a.overlaps(tgt) and (src is None or a.phys != src.phys)]
@@ -511,3 +556,62 @@ def prune_locked_overrides(db: Session, idx: ScheduleIndex | None, profile: Prof
             db.delete(r.override)
             removed += 1
     return removed
+
+
+# ---- mandatory attendance (prezență obligatorie) ----------------------------------
+
+
+def set_mandatory(db: Session, idx: ScheduleIndex, profile: Profile, session_id: int, on: bool) -> int:
+    """Mark/unmark one of the profile's own activities as mandatory.
+
+    Marking it also removes changes that contradict it (a swap moving it away, or an
+    extra/swap-in overlapping it). Returns how many changes were removed.
+    """
+    s = idx.by_id.get(session_id)
+    if s is None:
+        raise OverrideError(404, "not_found", "Ora nu există în orarul activ.")
+    if s.phys not in {n.phys for n in idx.natives(profile)}:
+        raise OverrideError(400, "not_native", "Doar orele grupei tale pot fi marcate ca prezență obligatorie.")
+    members = {m.key for m in idx.by_phys[s.phys]}
+    keys = [k for k in (profile.mandatory or []) if k not in members]
+    if on:
+        keys.append(s.key)
+    profile.mandatory = keys  # reassign so SQLAlchemy sees the JSON change
+    return prune_mandatory_overrides(db, idx, profile) if on else 0
+
+
+def unset_mandatory_key(profile: Profile, key: str) -> bool:
+    keys = list(profile.mandatory or [])
+    if key not in keys:
+        return False
+    keys.remove(key)
+    profile.mandatory = keys
+    return True
+
+
+def prune_mandatory_overrides(db: Session, idx: ScheduleIndex | None, profile: Profile) -> int:
+    """Remove changes that conflict with the profile's mandatory activities."""
+    if idx is None or not profile.mandatory:
+        return 0
+    mandatory = {w: _mandatory_sessions(idx, profile, w) for w in WEEKS}
+    removed = 0
+    for r in _resolve_overrides(idx, profile):
+        if r.stale:
+            continue
+        moves_mandatory = r.source is not None and _is_mandatory(idx, profile, r.source)
+        overlaps_mandatory = any(m.overlaps(r.target) for m in mandatory[r.target.week])
+        if moves_mandatory or overlaps_mandatory:
+            profile.overrides.remove(r.override)
+            db.delete(r.override)
+            removed += 1
+    return removed
+
+
+def list_mandatory(idx: ScheduleIndex, profile: Profile) -> list[dict]:
+    """Marked activities, resolved against the active timetable (None when no longer present)."""
+    out = []
+    for key in profile.mandatory or []:
+        s = idx.by_key_week.get((key, "odd")) or idx.by_key_week.get((key, "even"))
+        out.append({"key": key, "session": idx.offering(s) if s else None})
+    out.sort(key=lambda m: (m["session"] is None, m["session"]["day"] if m["session"] else 0, m["session"]["start"] if m["session"] else ""))
+    return out

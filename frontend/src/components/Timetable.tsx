@@ -16,9 +16,10 @@ interface Props {
   today: ISODate;
   onOpenItem: (item: TimetableItem) => void;
   onOpenSlot: (slot: SlotRef) => void;
+  onToggleMandatory?: (item: TimetableItem) => void;
 }
 
-export function Timetable({ items, slots, week, weekStart, today, onOpenItem, onOpenSlot }: Props) {
+export function Timetable({ items, slots, week, weekStart, today, onOpenItem, onOpenSlot, onToggleMandatory }: Props) {
   const days = useMemo(() => {
     const base = [0, 1, 2, 3, 4];
     for (const i of items) if (!base.includes(i.session.day)) base.push(i.session.day);
@@ -94,7 +95,7 @@ export function Timetable({ items, slots, week, weekStart, today, onOpenItem, on
                       )}
                     >
                       {here.map((i) => (
-                        <ClassCard key={`${i.status}-${i.session.id}`} item={i} compact onClick={() => onOpenItem(i)} />
+                        <ClassCard key={`${i.status}-${i.session.id}`} item={i} compact onClick={() => onOpenItem(i)} onToggleMandatory={onToggleMandatory} />
                       ))}
                       {here.every((i) => i.status === "moved") && (
                         <button
@@ -163,7 +164,7 @@ export function Timetable({ items, slots, week, weekStart, today, onOpenItem, on
                 </div>
                 <div className="min-w-0 flex-1 space-y-1.5">
                   {here.map((i) => (
-                    <ClassCard key={`${i.status}-${i.session.id}`} item={i} onClick={() => onOpenItem(i)} />
+                    <ClassCard key={`${i.status}-${i.session.id}`} item={i} onClick={() => onOpenItem(i)} onToggleMandatory={onToggleMandatory} />
                   ))}
                   {free && (
                     <button

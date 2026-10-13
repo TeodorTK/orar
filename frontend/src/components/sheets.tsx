@@ -1,8 +1,8 @@
-import { ArrowRightLeft, Lock, Plus, SearchX, Undo2, Unlock } from "lucide-react";
+import { ArrowRightLeft, Lock, LockOpen, Plus, SearchX, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type AnnotatedOffering, type TimetableItem, type Week } from "../api";
 import { addDays, formatDayMonth, type ISODate } from "../lib/calendar";
-import { audienceLabel, DAYS, DAYS_SHORT, KIND, lockKey, shortTime, timeRange, WEEK_LABEL } from "../lib/format";
+import { audienceLabel, DAYS, DAYS_SHORT, KIND, lockKey, plural, shortTime, timeRange, WEEK_LABEL } from "../lib/format";
 import { useApp } from "../store";
 import { OfferingMeta, OfferingRow, StatusBadges } from "./classes";
 import { Badge, Button, KindPill, Segmented, Sheet, Spinner, Switch } from "./ui";
@@ -32,6 +32,36 @@ export function useOverrideAction() {
       }
     },
     [profile, toast, bump],
+  );
+}
+
+/** Mark / unmark one of the student's own activities as "prezență obligatorie". */
+export function useMandatoryToggle() {
+  const { profile, refreshProfiles, toast, bump } = useApp();
+  return useCallback(
+    async (item: TimetableItem, on: boolean): Promise<boolean> => {
+      if (!profile) return false;
+      const s = item.session;
+      const label = `${s.course} (${KIND[s.kind].label.toLowerCase()})`;
+      try {
+        const p = on
+          ? await api.markMandatory(profile.id, s.id)
+          : await api.unmarkMandatory(profile.id, { session_id: s.id });
+        await refreshProfiles();
+        bump();
+        toast(on ? `${label} are acum prezență obligatorie` : `${label} nu mai are prezență obligatorie`);
+        if (p.cleared_overrides)
+          toast(
+            `Au fost eliminate ${plural(p.cleared_overrides, "modificare", "modificări")} care intrau în conflict cu ea`,
+            "info",
+          );
+        return true;
+      } catch (e) {
+        toast(e instanceof Error ? e.message : "Modificarea nu a putut fi salvată", "error");
+        return false;
+      }
+    },
+    [profile, refreshProfiles, toast, bump],
   );
 }
 
@@ -85,14 +115,19 @@ export function ClassSheet({
   const [bothWeeks, setBothWeeks] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const toggleMandatory = useMandatoryToggle();
+  const [mandatory, setMandatory] = useState(false);
+
   const s = item?.session;
   const isNative = item?.status === "native";
   const locked = !!s && !!profile?.locked.includes(lockKey(s.course, s.kind));
 
+  useEffect(() => setMandatory(!!item?.mandatory), [item]);
+
   useEffect(() => {
     setAlts(null);
     setScope("same");
-    if (!profile || !s || !isNative || locked) return;
+    if (!profile || !s || !isNative || locked || mandatory) return;
     let cancelled = false;
     api
       .alternatives(profile.id, s.id)
@@ -101,7 +136,7 @@ export function ClassSheet({
     return () => {
       cancelled = true;
     };
-  }, [profile, s, isNative, locked]);
+  }, [profile, s, isNative, locked, mandatory]);
 
   if (!item || !s) return <Sheet open={false} onClose={onClose} title="">{null}</Sheet>;
 
@@ -112,6 +147,12 @@ export function ClassSheet({
     const key = lockKey(s.course, s.kind);
     const next = locked ? profile.locked.filter((k) => k !== key) : [...profile.locked, key];
     void updateProfile({ locked: next });
+  };
+
+  const setMandatoryOn = async (on: boolean) => {
+    setBusy("mandatory");
+    if (await toggleMandatory(item, on)) setMandatory(on);
+    setBusy(null);
   };
 
   const run = async (id: string, fn: () => Promise<boolean | void>) => {
@@ -157,6 +198,18 @@ export function ClassSheet({
             >
               <Undo2 className="size-3.5" /> Anulează schimbul
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="mt-2 ml-1"
+              loading={busy === "mandatory"}
+              onClick={() =>
+                window.confirm("Activitatea va reveni la grupa ta și schimbul va fi anulat. Continui?") &&
+                run("mandatory", () => toggleMandatory(item, true))
+              }
+            >
+              <Lock className="size-3.5" /> Fă-o obligatorie
+            </Button>
           </InfoBox>
         )}
 
@@ -194,24 +247,47 @@ export function ClassSheet({
 
         {isNative && (
           <>
-            <div className="flex items-center justify-between gap-4 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10">
-              <div className="flex items-start gap-2.5">
-                {locked ? (
-                  <Lock className="mt-0.5 size-4 shrink-0 text-amber-500" />
-                ) : (
-                  <Unlock className="mt-0.5 size-4 shrink-0 text-slate-400" />
-                )}
-                <div>
-                  <div className="text-sm font-medium">Blochează {kindLower}</div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Prezență obligatorie cu grupa ta — nu permite schimburi sau preluări pentru {s.course} ({kindLower}).
+            <div
+              className={
+                mandatory
+                  ? "rounded-xl bg-amber-50 p-3 ring-2 ring-amber-300 dark:bg-amber-500/10 dark:ring-amber-500/40"
+                  : "rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10"
+              }
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-start gap-2.5">
+                  {mandatory ? (
+                    <Lock className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                  ) : (
+                    <LockOpen className="mt-0.5 size-4 shrink-0 text-slate-400" />
+                  )}
+                  <div>
+                    <div className="text-sm font-medium">Prezență obligatorie</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      Doar această activitate: rămâne la grupa ta, nu poate fi mutată, iar nicio altă oră nu poate fi
+                      adăugată peste ea.
+                    </div>
                   </div>
                 </div>
+                <Switch
+                  checked={mandatory}
+                  onChange={(v) => void setMandatoryOn(v)}
+                  disabled={busy === "mandatory"}
+                  label={`Prezență obligatorie pentru ${s.course} (${kindLower})`}
+                />
               </div>
-              <Switch checked={locked} onChange={toggleLock} label={`Blochează ${s.course} ${kindLower}`} />
+              <div className="mt-3 flex items-center justify-between gap-4 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                <div className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">
+                    Pentru toate orele de {kindLower} {s.course}
+                  </span>{" "}
+                  — blochează și preluarea lor de la alte grupe.
+                </div>
+                <Switch checked={locked} onChange={toggleLock} label={`Blochează toate orele de ${kindLower} ${s.course}`} />
+              </div>
             </div>
 
-            {!locked && (
+            {!locked && !mandatory && (
               <section>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold">Aceeași activitate la alte grupe</h3>
@@ -304,9 +380,11 @@ export function ClassSheet({
                 )}
               </section>
             )}
-            {locked && (
+            {(locked || mandatory) && (
               <InfoBox tone="amber">
-                Această activitate este blocată la grupa ta, așa că alternativele de la alte grupe sunt ascunse.
+                {mandatory
+                  ? "Această activitate are prezență obligatorie cu grupa ta, așa că alternativele de la alte grupe sunt ascunse."
+                  : `Toate orele de ${kindLower} ${s.course} sunt blocate la grupa ta, așa că alternativele de la alte grupe sunt ascunse.`}
               </InfoBox>
             )}
           </>

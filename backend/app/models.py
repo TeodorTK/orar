@@ -72,6 +72,9 @@ class Profile(Base):
     theme: Mapped[str] = mapped_column(String(10), default="system")  # system | light | dark
     # Lock keys "COURSE|KIND" — locked classes can't be swapped or pulled from other groups.
     locked: Mapped[list] = mapped_column(JSON, default=list)
+    # Session keys (day|start|group|subgroup|course|kind) of specific activities marked
+    # "prezență obligatorie": they stay with the native group and nothing may overlap them.
+    mandatory: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

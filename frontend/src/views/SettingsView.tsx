@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
+import { api, type Offering, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
 import { CreateProfileForm, GroupPicker, UploadCard } from "../components/forms";
 import { Badge, Button, Card, inputClass, Segmented, Spinner, Switch } from "../components/ui";
 import { formatDayMonth, formatWeekRange, mondayOf, parityOf, todayISO, weekdayOf } from "../lib/calendar";
@@ -199,13 +199,12 @@ function ClassSection() {
 
   const change = async (group: string | null, subgroup: string | null) => {
     if (group === profile.group_code && subgroup === profile.subgroup) return;
-    if (
-      profile.override_count > 0 &&
-      !window.confirm(
-        `Schimbarea grupei șterge ${plural(profile.override_count, "modificare", "modificări")} de orar. Continui?`,
-      )
-    )
-      return;
+    const lost = [
+      profile.override_count > 0 && plural(profile.override_count, "modificare de orar", "modificări de orar"),
+      profile.mandatory.length > 0 &&
+        plural(profile.mandatory.length, "activitate obligatorie", "activități obligatorii"),
+    ].filter(Boolean);
+    if (lost.length && !window.confirm(`Schimbarea grupei șterge ${lost.join(" și ")}. Continui?`)) return;
     const p = await updateProfile({ group_code: group, subgroup });
     if (p?.cleared_overrides) toast(`Au fost șterse ${plural(p.cleared_overrides, "modificare", "modificări")}`, "info");
   };
@@ -324,16 +323,22 @@ function LocksSection() {
 
   return (
     <Section
-      title="Materii blocate"
-      description="Activitățile blocate au prezență obligatorie cu grupa ta: nu pot fi mutate și nu pot fi preluate de la alte grupe."
+      title="Prezență obligatorie"
+      description="Activitățile obligatorii rămân la grupa ta: nu pot fi mutate, iar nicio oră de la altă grupă nu poate fi adăugată peste ele."
       action={
-        locked.size > 0 && (
+        locked.size + profile.mandatory.length > 0 && (
           <Badge tone="amber">
-            <Lock className="size-3" /> {locked.size}
+            <Lock className="size-3" /> {locked.size + profile.mandatory.length}
           </Badge>
         )
       }
     >
+      <MandatoryList />
+
+      <h3 className="mt-6 mb-1 text-sm font-semibold">Pe materie</h3>
+      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+        Blochează toate orele unei materii (după tip): nu pot fi mutate și nici preluate de la alte grupe.
+      </p>
       <div className="divide-y divide-slate-100 dark:divide-white/5">
         {courses.map((c) => {
           const all = c.kinds.every((k) => locked.has(lockKey(c.course, k)));
@@ -380,6 +385,88 @@ function LocksSection() {
         Arată materiile tuturor grupelor
       </label>
     </Section>
+  );
+}
+
+/** Specific activities marked "prezență obligatorie". */
+function MandatoryList() {
+  const { profile, version, refreshProfiles, bump, toast } = useApp();
+  const [list, setList] = useState<{ key: string; session: Offering | null }[] | null>(null);
+
+  useEffect(() => {
+    if (!profile) return;
+    let cancelled = false;
+    api
+      .mandatory(profile.id)
+      .then((l) => !cancelled && setList(l))
+      .catch(() => !cancelled && setList([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [profile, version]);
+
+  if (!profile) return null;
+
+  const remove = async (key: string) => {
+    try {
+      await api.unmarkMandatory(profile.id, { key });
+      await refreshProfiles();
+      bump();
+      toast("Prezența obligatorie a fost eliminată");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Modificarea nu a putut fi salvată", "error");
+    }
+  };
+
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold">Activități marcate</h3>
+      {list === null ? (
+        <Spinner />
+      ) : list.length === 0 ? (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Nicio activitate marcată. Apasă pe lacătul unei ore din <i>Orarul meu</i> ca s-o marchezi.
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {list.map(({ key, session: s }) => (
+            <li
+              key={key}
+              className={cx(
+                "flex items-center gap-3 rounded-xl p-3 text-sm ring-1",
+                s
+                  ? "bg-amber-50/60 ring-amber-200 dark:bg-amber-500/5 dark:ring-amber-500/30"
+                  : "bg-slate-50 ring-slate-200 dark:bg-white/[0.02] dark:ring-white/10",
+              )}
+            >
+              <Lock className={cx("size-4 shrink-0", s ? "text-amber-500" : "text-slate-400")} />
+              <div className="min-w-0 flex-1">
+                {s ? (
+                  <>
+                    <b>{s.course}</b> {KIND[s.kind].label.toLowerCase()} · {DAYS[s.day]} {timeRange(s)}
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {s.every_week ? "în fiecare săptămână" : `doar în săptămânile ${s.week === "odd" ? "impare" : "pare"}`}
+                      {s.room && ` · sala ${s.room}`}
+                    </div>
+                  </>
+                ) : (
+                  <span className="text-slate-500">
+                    {key.split("|").slice(4).join(" · ")} (nu mai există în orar)
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => void remove(key)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 dark:hover:bg-white/10"
+                aria-label="Elimină prezența obligatorie"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

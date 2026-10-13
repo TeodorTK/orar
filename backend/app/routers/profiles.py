@@ -9,16 +9,19 @@ from .. import calendar, config
 from ..database import get_db
 from ..deps import error, get_active, get_profile
 from ..models import Override, Profile
-from ..schemas import OverrideCreate, ProfileCreate, ProfileOut, ProfileUpdate
+from ..schemas import MandatoryCreate, OverrideCreate, ProfileCreate, ProfileOut, ProfileUpdate
 from ..services import (
     OverrideError,
     active_schedule,
     alternatives,
     create_overrides,
     get_index,
+    list_mandatory,
     list_overrides,
     prune_locked_overrides,
+    set_mandatory,
     timetable,
+    unset_mandatory_key,
 )
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -69,9 +72,10 @@ def update_profile(body: ProfileUpdate, profile: Profile = Depends(get_profile),
     cleared = 0
     class_changed = any(k in changes and changes[k] != getattr(profile, k) for k in ("group_code", "subgroup"))
     if class_changed:
-        # Swaps/extras are relative to the old group — they no longer make sense.
+        # Swaps/extras and mandatory marks refer to the old group's classes.
         cleared = len(profile.overrides)
         profile.overrides.clear()
+        profile.mandatory = []
 
     for key, value in changes.items():
         setattr(profile, key, value)
@@ -156,3 +160,53 @@ def remove_override(override_id: int, profile: Profile = Depends(get_profile), d
 def clear_overrides(profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
     profile.overrides.clear()
     db.commit()
+
+
+# ---- mandatory attendance (prezență obligatorie) ----------------------------------
+
+
+@router.get("/{profile_id}/mandatory")
+def get_mandatory(profile: Profile = Depends(get_profile), active=Depends(get_active)):
+    _schedule, idx = active
+    return list_mandatory(idx, profile)
+
+
+@router.post("/{profile_id}/mandatory")
+def add_mandatory(
+    body: MandatoryCreate,
+    profile: Profile = Depends(get_profile),
+    active=Depends(get_active),
+    db: Session = Depends(get_db),
+):
+    """Mark one of your own activities as mandatory. Conflicting changes are removed."""
+    _schedule, idx = active
+    try:
+        cleared = set_mandatory(db, idx, profile, body.session_id, on=True)
+    except OverrideError as exc:
+        db.rollback()
+        _raise(exc)
+    db.commit()
+    db.refresh(profile)
+    return _out(profile, cleared_overrides=cleared)
+
+
+@router.delete("/{profile_id}/mandatory")
+def remove_mandatory(
+    session_id: int | None = None,
+    key: str | None = Query(default=None, max_length=300),
+    profile: Profile = Depends(get_profile),
+    active=Depends(get_active),
+    db: Session = Depends(get_db),
+):
+    """Unmark by `session_id`, or by `key` (also works for activities no longer in the timetable)."""
+    _schedule, idx = active
+    if session_id is not None:
+        try:
+            set_mandatory(db, idx, profile, session_id, on=False)
+        except OverrideError as exc:
+            _raise(exc)
+    elif key is None or not unset_mandatory_key(profile, key):
+        raise error(404, "not_found", "Activitatea nu este marcată ca prezență obligatorie.")
+    db.commit()
+    db.refresh(profile)
+    return _out(profile)

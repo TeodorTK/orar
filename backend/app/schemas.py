@@ -82,9 +82,19 @@ class ProfileOut(BaseModel):
     subgroup: str | None
     theme: Theme
     locked: list[str]
+    mandatory: list[str] = []
     created_at: datetime
     updated_at: datetime
     override_count: int = 0
+
+    @field_validator("locked", "mandatory", mode="before")
+    @classmethod
+    def _none_to_list(cls, v):
+        return v or []
+
+
+class MandatoryCreate(BaseModel):
+    session_id: int
 
 
 class OverrideCreate(BaseModel):

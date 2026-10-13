@@ -52,6 +52,8 @@ export interface Profile {
   subgroup: string | null;
   theme: Theme;
   locked: string[];
+  /** Session keys of activities marked "prezență obligatorie" */
+  mandatory: string[];
   created_at: string;
   updated_at: string;
   override_count: number;
@@ -79,6 +81,10 @@ export interface Offering {
 export interface AnnotatedOffering extends Offering {
   native: boolean;
   locked: boolean;
+  /** One of the student's own classes, marked mandatory */
+  mandatory: boolean;
+  /** Mandatory activities this class overlaps — it can't be added */
+  blocked_by: Offering[];
   conflicts: Offering[];
   added_override_id: number | null;
 }
@@ -89,6 +95,7 @@ export interface TimetableItem {
   session: Offering;
   status: ItemStatus;
   locked: boolean;
+  mandatory?: boolean;
   conflict?: boolean;
   override_id?: number;
   moved_to?: Offering;
@@ -211,6 +218,12 @@ export const api = {
     request<{ source: Offering; locked: boolean; alternatives: AnnotatedOffering[] }>(
       `/api/profiles/${id}/alternatives/${sessionId}`,
     ),
+  mandatory: (id: number) =>
+    request<{ key: string; session: Offering | null }[]>(`/api/profiles/${id}/mandatory`),
+  markMandatory: (id: number, sessionId: number) =>
+    request<Profile>(`/api/profiles/${id}/mandatory`, { method: "POST", body: json({ session_id: sessionId }) }),
+  unmarkMandatory: (id: number, by: { session_id: number } | { key: string }) =>
+    request<Profile>(`/api/profiles/${id}/mandatory${qs(by)}`, { method: "DELETE" }),
   overrides: (id: number) => request<OverrideInfo[]>(`/api/profiles/${id}/overrides`),
   addOverride: (
     id: number,
