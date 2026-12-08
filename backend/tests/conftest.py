@@ -8,6 +8,7 @@ import pytest
 _tmp = tempfile.mkdtemp(prefix="orar-test-")
 os.environ["DATA_DIR"] = _tmp
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["AUTO_CHECK_HOURS"] = "0"
 os.environ["STATIC_DIR"] = str(Path(_tmp) / "no-static")
 
 FIXTURE = Path(__file__).parent / "fixtures" / "ORAR_SEM_1_IESC_rev_4.xlsx"

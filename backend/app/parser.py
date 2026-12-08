@@ -33,7 +33,8 @@ DAY_NAMES = {
     "duminica": 6,
 }
 
-TIME_RE = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*[-–—]\s*(\d{1,2})[:.](\d{2})\s*$")
+# "8:00-10:00" (manual files) or "8,00-9,50" (official IESC file)
+TIME_RE = re.compile(r"^\s*(\d{1,2})[:.,](\d{2})\s*[-–—]\s*(\d{1,2})[:.,](\d{2})\s*$")
 GROUP_RE = re.compile(r"^\d*[A-Z]{1,5}\d{2,5}[A-Z]?$")
 SUBGROUP_RE = re.compile(r"^[A-Z]$")
 
@@ -114,17 +115,29 @@ class _Sheet:
         self.max_row = ws.max_row
         self.max_col = ws.max_column
         self._anchor: dict[tuple[int, int], tuple[int, int]] = {}
+        self._rows: dict[tuple[int, int], tuple[int, int]] = {}
         for rng in ws.merged_cells.ranges:
             for r in range(rng.min_row, rng.max_row + 1):
                 for c in range(rng.min_col, rng.max_col + 1):
                     self._anchor[(r, c)] = (rng.min_row, rng.min_col)
+                    self._rows[(r, c)] = (rng.min_row, rng.max_row)
+
+    def merged_range(self, row: int, col: int) -> tuple[int, int] | None:
+        """(first_row, last_row) of the merged range covering the cell, if any."""
+        return self._rows.get((row, col))
 
     def value(self, row: int, col: int) -> Any:
         r, c = self._anchor.get((row, col), (row, col))
         return self.ws.cell(row=r, column=c).value
 
 
-def parse_workbook(data: bytes) -> ParsedSchedule:
+def _matches(value: str, wanted: str) -> bool:
+    return not wanted or norm(value).replace(" ", "") == norm(wanted).replace(" ", "")
+
+
+def parse_workbook(data: bytes, year: str = "", specialization: str = "") -> ParsedSchedule:
+    """Parse every sheet. If `year` / `specialization` are given, only rows of that
+    year and specialization (e.g. "4" / "AIA") are kept; the rest of the faculty is ignored."""
     try:
         wb = load_workbook(io.BytesIO(data), data_only=True)
     except Exception as exc:  # openpyxl raises a variety of zip/xml errors
@@ -135,7 +148,7 @@ def parse_workbook(data: bytes) -> ParsedSchedule:
     header_slots: set[tuple[str, str]] = set()
     for ws in wb.worksheets:
         try:
-            sessions, warnings, slots = _parse_sheet(_Sheet(ws))
+            sessions, warnings, slots = _parse_sheet(_Sheet(ws), year, specialization)
         except ScheduleParseError as exc:
             errors.append(f"Foaia '{ws.title}': {exc}")
             continue
@@ -146,6 +159,8 @@ def parse_workbook(data: bytes) -> ParsedSchedule:
 
     if not result.sessions:
         detail = "; ".join(errors) if errors else "nu s-au găsit ore"
+        if (year or specialization) and not errors:
+            detail = f"nu s-au găsit ore pentru anul {year or '*'}, specializarea {specialization or '*'}"
         raise ScheduleParseError(f"Nu s-a găsit niciun orar în fișier ({detail}).")
     result.warnings.extend(errors)
 
@@ -278,14 +293,27 @@ def parse_cell(text: str) -> list[tuple[str, str, str, str]]:
     return entries
 
 
-def _parse_sheet(sh: _Sheet) -> tuple[list[ParsedSession], list[str], set[tuple[str, str]]]:
+def _implicit_weeks(sh: _Sheet, row: int, meta: dict[str, int]) -> list[str]:
+    """Week parity from the row's position inside its subgroup (or group) block:
+    1st row → odd (impar), 2nd row → even (par). A one-row block counts for both."""
+    for role in ("subgroup", "group"):
+        rng = sh.merged_range(row, meta[role])
+        if rng is not None and rng[1] > rng[0]:
+            return ["odd"] if (row - rng[0]) % 2 == 0 else ["even"]
+    return ["odd", "even"]
+
+
+def _parse_sheet(sh: _Sheet, want_year: str = "", want_spec: str = "") -> tuple[list[ParsedSession], list[str], set[tuple[str, str]]]:
     warnings: list[str] = []
     time_row, time_cols = _find_time_row(sh)
     day_of_col = _find_day_columns(sh, time_row, time_cols)
     time_col_set = {c for c, _, _ in time_cols}
     week_col = _find_week_col(sh, time_row, time_col_set)
     meta = _classify_meta_cols(sh, time_row, min(time_col_set), week_col)
-    if week_col is None:
+    # The official file has no "tip săptămână" column: each subgroup spans two rows,
+    # the first one is the odd week (impar), the second the even week (par).
+    implicit_parity = week_col is None and "subgroup" in meta
+    if week_col is None and not implicit_parity:
         warnings.append("nu s-a găsit coloana tip săptămână (par/impar) — orele se aplică ambelor săptămâni")
     if "subgroup" not in meta:
         warnings.append("nu s-a găsit coloana subgrupelor — orele se aplică întregii grupe")
@@ -298,7 +326,11 @@ def _parse_sheet(sh: _Sheet) -> tuple[list[ParsedSession], list[str], set[tuple[
         subgroup = clean(sh.value(r, meta["subgroup"])).upper() if "subgroup" in meta else ""
         year = clean(sh.value(r, meta["year"])) if "year" in meta else ""
         spec = clean(sh.value(r, meta["specialization"])) if "specialization" in meta else ""
-        if week_col is not None:
+        if not (_matches(year, want_year) and _matches(spec, want_spec)):
+            continue
+        if implicit_parity:
+            weeks = _implicit_weeks(sh, r, meta)
+        elif week_col is not None:
             raw_week = norm(sh.value(r, week_col))
             if raw_week and raw_week not in WEEK_MAP:
                 warnings.append(f"rândul {r}: tip de săptămână necunoscut '{raw_week}', se consideră ambele săptămâni")

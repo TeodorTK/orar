@@ -1,6 +1,7 @@
 import { CalendarDays, Compass, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Spinner, Toasts } from "./components/ui";
+import { ScheduleUpdateNotice } from "./components/updates";
 import { cx } from "./lib/format";
 import { useApp } from "./store";
 import { ExploreView } from "./views/ExploreView";
@@ -117,6 +118,7 @@ export default function App() {
         </div>
       </nav>
 
+      {!loading && !error && <ScheduleUpdateNotice />}
       <Toasts />
     </div>
   );

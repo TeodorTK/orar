@@ -527,7 +527,17 @@ def create_overrides(
 
     resolved = _resolve_overrides(idx, profile)
     created = []
+    already = 0
     for src, tgt in pairs:
+        # The same change already exists for this week type (e.g. one half of an earlier
+        # "both weeks" change): keep it and only add what is missing.
+        if any(
+            not r.stale and r.target.phys == tgt.phys and r.override.action == action
+            and r.override.source_key == (src.key if src else None)
+            for r in resolved
+        ):  # fmt: skip
+            already += 1
+            continue
         for r in resolved:
             if r.stale:
                 continue
@@ -563,6 +573,8 @@ def create_overrides(
         created.append(o)
         profile.overrides.append(o)
         resolved.append(_Resolved(o, src, tgt))
+    if not created and already:
+        raise OverrideError(409, "duplicate", "Ora este deja în orarul tău.")
     db.commit()
     return created
 

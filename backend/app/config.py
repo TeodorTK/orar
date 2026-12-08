@@ -33,6 +33,21 @@ TIMEZONE = os.environ.get("TIMEZONE", "Europe/Bucharest").strip() or "Europe/Buc
 WEEK_ANCHOR_DATE = os.environ.get("WEEK_ANCHOR_DATE", "2026-10-05").strip()
 WEEK_ANCHOR_PARITY = os.environ.get("WEEK_ANCHOR_PARITY", "odd").strip().lower()
 
+# ---- Which part of the faculty timetable to keep --------------------------------
+# The official file holds every year and specialization; only these rows are imported.
+# Leave empty to import everything.
+TARGET_YEAR = os.environ.get("TARGET_YEAR", "4").strip()
+TARGET_SPECIALIZATION = os.environ.get("TARGET_SPECIALIZATION", "AIA").strip()
+
+# ---- Automatic check of the faculty website ----------------------------------------
+# Page that links the official Excel file, and the text of the link to follow.
+SOURCE_PAGE_URL = os.environ.get(
+    "SOURCE_PAGE_URL", "https://iesc.unitbv.ro/ro/studenti/consult%C4%83-orarul.html"
+).strip()
+SOURCE_LINK_TEXT = os.environ.get("SOURCE_LINK_TEXT", "Orar licență și masterat").strip()
+# Hours between checks; 0 disables the automatic check.
+AUTO_CHECK_HOURS = float(os.environ.get("AUTO_CHECK_HOURS", "6") or 0)
+
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 
 

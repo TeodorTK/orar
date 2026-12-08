@@ -11,9 +11,11 @@ import {
   Plus,
   Sun,
   Trash2,
+  RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api, type MandatoryEntry, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
+import { api, type CheckStatus, type MandatoryEntry, type OverrideInfo, type ScheduleInfo, type Theme } from "../api";
+import { ChangeList } from "../components/updates";
 import { CreateProfileForm, GroupPicker, UploadCard } from "../components/forms";
 import { Badge, Button, Card, inputClass, Segmented, Spinner, Switch } from "../components/ui";
 import { formatDayMonth, formatWeekRange, mondayOf, parityOf, todayISO, weekdayOf } from "../lib/calendar";
@@ -644,7 +646,7 @@ function ScheduleFileSection() {
     <Section
       id="schedule-file"
       title="Fișierul orarului"
-      description="Încarcă o versiune nouă a orarului IESC în Excel. Schimburile tale se păstrează dacă orele respective există în continuare."
+      description="Orarul oficial IESC este descărcat automat când apare o versiune nouă (doar anul 4 AIA). La materiile modificate, schimburile și marcajele de prezență obligatorie se resetează; restul se păstrează."
     >
       {active && (
         <div className="mb-4 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200 dark:bg-white/[0.03] dark:ring-white/10">
@@ -674,6 +676,22 @@ function ScheduleFileSection() {
           )}
         </div>
       )}
+      {active?.stats.revision?.previous_name && (
+        <details className="mb-4 text-sm">
+          <summary className="cursor-pointer text-slate-600 dark:text-slate-300">
+            Față de {active.stats.revision.previous_name}:{" "}
+            {active.stats.revision.changes.length
+              ? plural(active.stats.revision.changes.length, "materie modificată", "materii modificate")
+              : "nicio modificare la grupele tale"}
+          </summary>
+          {active.stats.revision.changes.length > 0 && (
+            <div className="mt-2">
+              <ChangeList changes={active.stats.revision.changes} />
+            </div>
+          )}
+        </details>
+      )}
+      <AutoCheckCard onImported={() => act(async () => undefined, "Orarul a fost actualizat")} />
       <UploadCard onUploaded={() => void reload()} />
 
       {list && list.length > 1 && (
@@ -709,5 +727,54 @@ function ScheduleFileSection() {
         </div>
       )}
     </Section>
+  );
+}
+
+function AutoCheckCard({ onImported }: { onImported: () => void }) {
+  const { toast } = useApp();
+  const [status, setStatus] = useState<CheckStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .checkStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, []);
+
+  if (!status) return null;
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await api.runCheck();
+      setStatus(r);
+      if (r.status === "imported") onImported();
+      else toast(r.message, r.status === "error" ? "error" : "info");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Verificarea a eșuat", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl p-3 text-sm ring-1 ring-slate-200 dark:ring-white/10">
+      <RefreshCw className="size-5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">
+          {status.enabled
+            ? `Verificare automată pe site-ul facultății, la fiecare ${status.interval_hours} ore`
+            : "Verificarea automată este dezactivată"}
+        </div>
+        <div className="text-xs text-slate-500 dark:text-slate-400">
+          {status.at
+            ? `Ultima verificare: ${new Date(status.at).toLocaleString("ro-RO", { timeZone: "Europe/Bucharest" })} · ${status.message}`
+            : status.message}
+        </div>
+      </div>
+      <Button size="sm" loading={busy} onClick={() => void run()}>
+        Verifică acum
+      </Button>
+    </div>
   );
 }

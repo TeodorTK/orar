@@ -1,6 +1,3 @@
-import re
-import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
@@ -11,13 +8,12 @@ from .. import config
 from ..database import get_db
 from ..deps import error, require_upload_token
 from ..models import Schedule
-from ..parser import ScheduleParseError, parse_workbook
+from ..parser import ScheduleParseError
 from ..schemas import ScheduleOut
-from ..services import drop_index, store_schedule
+from ..services import drop_index
+from ..source_check import XLSX_MAGIC, check_now, last_check, save_and_import
 
 router = APIRouter(prefix="/api/schedules", tags=["schedules"])
-
-XLSX_MAGIC = b"PK\x03\x04"
 
 
 @router.get("", response_model=list[ScheduleOut])
@@ -41,18 +37,23 @@ async def upload_schedule(
     if not data.startswith(XLSX_MAGIC):
         raise error(400, "bad_type", "Fișierul nu pare a fi un .xlsx valid.")
 
+    display = (name or "").strip()[:200] or Path(filename).stem.replace("_", " ")
     try:
-        parsed = parse_workbook(data)
+        return save_and_import(db, data, display, filename)
     except ScheduleParseError as exc:
         raise error(422, "parse_error", str(exc)) from exc
 
-    config.ensure_dirs()
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[-120:]
-    stored = config.UPLOAD_DIR / f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:8]}-{safe}"
-    stored.write_bytes(data)
 
-    display = (name or "").strip()[:200] or Path(filename).stem.replace("_", " ")
-    return store_schedule(db, parsed, display, filename, str(stored))
+@router.get("/check")
+def get_check_status():
+    """Result of the last automatic check of the faculty website."""
+    return last_check()
+
+
+@router.post("/check", dependencies=[Depends(require_upload_token)])
+def run_check():
+    """Check the faculty website now and import the timetable if it is new."""
+    return check_now()
 
 
 @router.post("/{schedule_id}/activate", response_model=ScheduleOut, dependencies=[Depends(require_upload_token)])

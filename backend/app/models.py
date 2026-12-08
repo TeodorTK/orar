@@ -108,3 +108,18 @@ class Override(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     profile: Mapped[Profile] = relationship(back_populates="overrides")
+
+
+class Notification(Base):
+    """In-app message for one profile, e.g. "a new timetable revision changed these classes"."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30), default="schedule_update")
+    title: Mapped[str] = mapped_column(String(200))
+    # schedule_update: {"schedule_id", "schedule_name", "changes": [...], "reset": {...}}
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    read: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

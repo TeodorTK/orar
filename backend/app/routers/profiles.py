@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from .. import calendar, config
 from ..database import get_db
 from ..deps import error, get_active, get_profile
-from ..models import Override, Profile
+from ..models import Notification, Override, Profile
 from ..schemas import MandatoryCreate, OverrideCreate, ProfileCreate, ProfileOut, ProfileUpdate
 from ..services import (
     OverrideError,
@@ -157,12 +157,20 @@ def remove_override(override_id: int, profile: Profile = Depends(get_profile), d
     override = db.get(Override, override_id)
     if override is None or override.profile_id != profile.id:
         raise error(404, "not_found", "Modificarea nu a fost găsită.")
-    if override.mandatory:
+    # A change made "for both weeks" is stored once per week type; removing it from the
+    # timetable removes both, otherwise the other half lingers and blocks re-adding it.
+    pair = [
+        o for o in profile.overrides
+        if (o.action, o.source_key, o.target_key) == (override.action, override.source_key, override.target_key)
+    ]  # fmt: skip
+    if any(o.mandatory for o in pair):
         raise error(
             409, "mandatory",
             "Ora are prezență obligatorie. Elimină mai întâi marcajul, apoi poți anula modificarea.",
         )  # fmt: skip
-    db.delete(override)
+    for o in pair:
+        profile.overrides.remove(o)
+        db.delete(o)
     db.commit()
 
 
@@ -229,3 +237,32 @@ def remove_mandatory(
     db.commit()
     db.refresh(profile)
     return _out(profile)
+
+
+# ---- in-app notifications (new timetable revisions) ----------------------------------
+
+
+def _notification_out(n: Notification) -> dict:
+    return {"id": n.id, "kind": n.kind, "title": n.title, "data": n.data, "read": n.read, "created_at": n.created_at}
+
+
+@router.get("/{profile_id}/notifications")
+def list_notifications(
+    unread: bool = Query(default=False),
+    profile: Profile = Depends(get_profile),
+    db: Session = Depends(get_db),
+):
+    q = select(Notification).where(Notification.profile_id == profile.id)
+    if unread:
+        q = q.where(Notification.read.is_(False))
+    rows = db.execute(q.order_by(Notification.id.desc()).limit(20)).scalars().all()
+    return [_notification_out(n) for n in rows]
+
+
+@router.post("/{profile_id}/notifications/read", status_code=204)
+def mark_notifications_read(profile: Profile = Depends(get_profile), db: Session = Depends(get_db)):
+    for n in db.execute(
+        select(Notification).where(Notification.profile_id == profile.id, Notification.read.is_(False))
+    ).scalars():
+        n.read = True
+    db.commit()

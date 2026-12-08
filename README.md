@@ -12,7 +12,9 @@ A web app for the IESC faculty timetable. Upload the official Excel file, pick y
 
 | | |
 |---|---|
-| **Excel import** | Parses the IESC layout: day headers, time slots (`8:00-10:00` …), group / subgroup columns, `par`/`impar` week column, cells like `SD, L, VI1B, Pitu_C_L`. Merged cells are expanded the way the faculty uses them (merged over a group = whole group every week, over a subgroup = that subgroup every week, single cell = one parity only). Upload new revisions any time; old ones are kept and can be re-activated. |
+| **Automatic updates** | Every 6 hours the server checks the [faculty timetable page](https://iesc.unitbv.ro/ro/studenti/consult%C4%83-orarul.html), follows the *Orar licență și masterat (rev. N)* link and imports the file if its content is new (Settings → *Verifică acum* runs it on demand). Only `TARGET_YEAR` / `TARGET_SPECIALIZATION` (default: year 4, AIA) are imported. |
+| **Selective reset** | A new revision is compared course by course (course + type, e.g. *SVA laborator*) with the previous one for the tracked groups. Swaps, extras and *prezență obligatorie* marks are removed only for the courses whose day, time, room, professor or audience changed; everything else is kept. If nothing changed, nothing is touched. Each profile then sees a one-time in-app notice listing the changes and what was reset. Locked courses (per course + type) are always kept. |
+| **Excel import** | Parses the IESC layout: day headers, time slots (`8:00-10:00` or the official `8,00-9,50`), group / subgroup columns, `par`/`impar` week column — or, in the official file which has none, the row order (1st row of a subgroup = odd week, 2nd = even), cells like `SD, L, VI1B, Pitu_C_L`. Merged cells are expanded the way the faculty uses them (merged over a group = whole group every week, over a subgroup = that subgroup every week, single cell = one parity only). Upload new revisions any time; old ones are kept and can be re-activated. |
 | **Profiles** | Several students can each create a profile and switch between them. Each profile stores group, subgroup, theme, locked courses and cross-schedule changes. |
 | **Settings view** | Profile management, group/subgroup, calendar info (today's week and its type), theme (System / Light / Dark), locked courses, list of your changes, timetable file management. |
 | **Dashboard** | Week grid on desktop, one day at a time on phones, with real calendar dates (12 oct, 13 oct …). Previous / next week buttons (or ← →, `T` for today) and an **Azi** button. Today highlight, colour per class type, overlap warnings. |
@@ -122,6 +124,9 @@ All state (SQLite database + uploaded files) lives in the `orar-data` volume.
 | `WEEK_ANCHOR_DATE` | `2026-10-05` | Any date inside a week whose type you know |
 | `WEEK_ANCHOR_PARITY` | `odd` | Type of that week: `odd`/`impar` or `even`/`par` |
 | `TIMEZONE` | `Europe/Bucharest` | Timezone used for "today" |
+| `TARGET_YEAR` / `TARGET_SPECIALIZATION` | `4` / `AIA` | Part of the faculty-wide file that is imported (empty = everything) |
+| `AUTO_CHECK_HOURS` | `6` | Hours between checks of the faculty website (`0` = off) |
+| `SOURCE_PAGE_URL` / `SOURCE_LINK_TEXT` | IESC timetable page / `Orar licență și masterat` | Page to check and the text of the Excel link to follow |
 | `MAX_PROFILES` | `500` | Safety cap on profiles |
 | `APP_BIND` / `APP_PORT` | `0.0.0.0` / `8000` | Host binding of the app container |
 | `DOMAIN` | — | Domain for the Caddy HTTPS profile |
@@ -166,6 +171,9 @@ Interactive docs: `/api/docs`.
 | GET | `/api/meta` | active timetable, slots, groups/subgroups, courses, calendar (today, current week, anchor) |
 | GET | `/api/calendar?date=YYYY-MM-DD` | week (Mon–Sun) containing the date and its type (`odd`/`even`) |
 | GET/POST | `/api/schedules` | list / upload `.xlsx` (multipart `file`) |
+| GET/POST | `/api/schedules/check` | last automatic-check result / check the faculty website now |
+| GET | `/api/profiles/{id}/notifications[?unread=true]` | timetable-update notices |
+| POST | `/api/profiles/{id}/notifications/read` | mark all notices read |
 | POST/DELETE | `/api/schedules/{id}[/activate]` | switch / delete an upload |
 | GET/POST | `/api/profiles` | list / create |
 | PATCH/DELETE | `/api/profiles/{id}` | update settings (group, theme, `locked`, …) / delete |

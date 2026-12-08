@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -10,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .database import init_db
 from .routers import catalog, profiles, schedules
+from .source_check import run_forever
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("orar")
@@ -20,7 +23,11 @@ async def lifespan(_app: FastAPI):
     config.ensure_dirs()
     init_db()
     log.info("Database ready at %s", config.DATABASE_URL)
+    checker = asyncio.create_task(run_forever())
     yield
+    checker.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await checker
 
 
 app = FastAPI(title="Orar IESC", version="1.0.0", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")

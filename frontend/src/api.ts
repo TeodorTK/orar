@@ -15,7 +15,59 @@ export interface ScheduleInfo {
     slots: [string, string][];
     sheets: string[];
     warnings: string[];
+    sha256?: string;
+    source_url?: string;
+    /** Comparison with the previously active file (tracked groups only) */
+    revision?: { previous_id: number | null; previous_name?: string; changes: ScheduleChange[]; profiles_reset: number };
   };
+}
+
+/** One class occurrence in a revision diff. `week` is "both" when it is every week. */
+export interface ChangeEntry {
+  group: string;
+  subgroup: string;
+  day: number;
+  start: string;
+  room: string;
+  professor: string;
+  week: Week | "both";
+}
+
+/** A course + activity type whose classes differ between two timetable revisions. */
+export interface ScheduleChange {
+  course: string;
+  kind: Kind;
+  kind_label: string;
+  status: "changed" | "added" | "removed";
+  removed: ChangeEntry[];
+  added: ChangeEntry[];
+}
+
+export interface AppNotification {
+  id: number;
+  kind: "schedule_update";
+  title: string;
+  read: boolean;
+  created_at: string;
+  data: {
+    schedule_id: number;
+    schedule_name: string;
+    previous_name: string;
+    changes: ScheduleChange[];
+    /** What was removed from this profile because the courses changed */
+    reset: { overrides: number; mandatory: number };
+  };
+}
+
+export interface CheckStatus {
+  at: string | null;
+  status: "never" | "running" | "imported" | "unchanged" | "error";
+  message: string;
+  enabled: boolean;
+  interval_hours: number;
+  page_url: string;
+  file_url?: string | null;
+  schedule_id?: number | null;
 }
 
 export interface WeekInfo {
@@ -221,6 +273,13 @@ export const api = {
   },
   activateSchedule: (id: number) => request<ScheduleInfo>(`/api/schedules/${id}/activate`, { method: "POST" }),
   deleteSchedule: (id: number) => request<void>(`/api/schedules/${id}`, { method: "DELETE" }),
+  checkStatus: () => request<CheckStatus>("/api/schedules/check"),
+  /** Checks the faculty website now and imports the timetable if it is new. */
+  runCheck: () => request<CheckStatus>("/api/schedules/check", { method: "POST" }),
+
+  notifications: (id: number, unread = false) =>
+    request<AppNotification[]>(`/api/profiles/${id}/notifications${qs({ unread: unread || undefined })}`),
+  readNotifications: (id: number) => request<void>(`/api/profiles/${id}/notifications/read`, { method: "POST" }),
 
   profiles: () => request<Profile[]>("/api/profiles"),
   createProfile: (body: Partial<Profile> & { name: string }) =>
